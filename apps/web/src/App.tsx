@@ -33,7 +33,7 @@ import HistoryPage from './pages/history';
 import ReportsPage from './pages/reports';
 import SettingsPage from './pages/settings';
 import LoginPage from './pages/login';
-import {addSamples, getState, setDeviceStatus, tickSimulator, upsertApiDevice, useEnergyStore} from './lib/store';
+import {addSamples, getState, purgeSeededSimulators, setDeviceStatus, tickSimulator, upsertApiDevice, useEnergyStore} from './lib/store';
 import {apiHealth, fetchApiDevices, fetchApiTelemetry, subscribeApiTelemetry} from './lib/api';
 import {fmtBrl} from './lib/format';
 import {fmtWatts} from './lib/format';
@@ -102,6 +102,9 @@ export default function App() {
         try {
           const apiDevices = await fetchApiDevices(token);
           if (apiDevices && !cancelled) {
+            // Real mode: once the API has user-added devices, drop the local
+            // simulated demo fleet so the panel shows only real equipment.
+            if (apiDevices.some(d => d.source !== 'simulator')) purgeSeededSimulators();
             for (const apiDevice of apiDevices) {
               const localId = upsertApiDevice(apiDevice);
               if (apiDevice.connectionStatus) setDeviceStatus(localId, apiDevice.connectionStatus);
@@ -192,7 +195,7 @@ export default function App() {
   return (
     <AppShell
       banner={
-        settings.simulatorEnabled ? (
+        settings.simulatorEnabled && hasSimulatorDevices ? (
           <Banner
             status="success"
             container="section"

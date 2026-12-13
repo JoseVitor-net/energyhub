@@ -177,23 +177,20 @@ export default function DeviceFormPage() {
                   Agente Windows — baixar e rodar neste computador
                 </Heading>
                 <Text type="body" color="secondary">
-                  1) Baixe o agente e extraia a pasta. 2) Baixe a configuração
-                  pronta abaixo e coloque ao lado do agent.mjs. 3) Rode{' '}
-                  <Text type="body" weight="semibold">
-                    node agent.mjs --setup
-                  </Text>{' '}
-                  (preencha e-mail/senha). 4) Instale para rodar no boot com{' '}
-                  <Text type="body" weight="semibold">
-                    install.ps1
-                  </Text>{' '}
-                  como Administrador. O agente{' '}
+                  1) Baixe o **programa (.exe)** — recomendado: abre um painel com login/senha na tela, sem
+                  instalar nada. Ou baixe o pacote (.zip) com a versão script. 2) Se usar o .zip, baixe a
+                  configuração pronta e coloque ao lado do agent.mjs. 3) No programa, digite e-mail/senha e
+                  clique **Conectar e iniciar** — ele cadastra este PC e instala a inicialização com o
+                  Windows. (Versão script: <Text type="body" weight="semibold">node agent.mjs --setup</Text>{' '}
+                  + install.ps1 como Admin.) O agente{' '}
                   {subtype === 'notebook'
                     ? 'de notebook só envia quando o carregador está conectado'
                     : 'de desktop envia sempre (está sempre no plugue)'}
                   .
                 </Text>
-                <HStack gap={2}>
-                  <Button label="Baixar agente (.zip)" variant="primary" href="/agent/energyhub-agent.zip" />
+                <HStack gap={2} wrap="wrap">
+                  <Button label="Baixar programa (.exe)" variant="primary" href="/agent/EnergyHubAgent.exe" />
+                  <Button label="Baixar agente (.zip)" variant="ghost" href="/agent/energyhub-agent.zip" />
                   <Button
                     label="Baixar configuração pronta"
                     variant="secondary"

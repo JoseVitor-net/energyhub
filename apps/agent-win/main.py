@@ -1,0 +1,855 @@
+#!/usr/bin/env python3
+"""
+EnergyHub Agent (Windows) — programa unico (.exe) com painel grafico.
+
+- Abrir o .exe mostra um painel (login/senha, tipo notebook/desktop,
+  perfil de potencia, "iniciar com o Windows", log ao vivo).
+- "Conectar e iniciar" faz login/registro na API, cadastra este PC,
+  grava a configuracao em C:\\ProgramData\\EnergyHub\\agent.json e comeca
+  a enviar telemetria a cada N segundos.
+- Com "Iniciar com o Windows" marcado, instala Tarefa Agendada SYSTEM
+  (roda no boot, antes do login, inclusive com a tela bloqueada) que
+  executa o mesmo .exe com --service (sem janela). Sem permissao para a
+  tarefa, usa a chave Run do usuario como fallback (logon).
+- Notebook: so envia com o carregador conectado (AC); desktop: sempre.
+- Watts: estimativa TDPxuso, ou reais de bateria (descarga/carga via
+  root\\wmi) e CPU package power via LibreHardwareMonitor quando presente.
+"""
+import json
+import os
+import platform
+import queue
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+# ------------------------------------------------------------------- config
+
+def config_dir() -> Path:
+    env_path = os.environ.get("ENERGYHUB_AGENT_CONFIG")
+    if env_path:
+        return Path(env_path).parent
+    program_data = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+    try:
+        candidate = program_data / "EnergyHub"
+        candidate.mkdir(parents=True, exist_ok=True)
+        probe = candidate / ".write-test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return candidate
+    except Exception:
+        base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+        return base
+
+
+CONFIG_DIR = config_dir()
+CONFIG_PATH = Path(os.environ.get("ENERGYHUB_AGENT_CONFIG", str(CONFIG_DIR / "agent.json")))
+LOG_PATH = CONFIG_DIR / "agent-win.log"
+SPOOL_PATH = CONFIG_DIR / "agent-spool.jsonl"
+LOCK_PATH = CONFIG_DIR / "agent.pid"
+
+DEFAULTS = {
+    "apiUrl": "http://localhost:3001",
+    "email": "",
+    "password": "",
+    "accessToken": "",
+    "userName": "Agente Windows",
+    "deviceName": platform.node() or "Meu PC",
+    "externalId": "",
+    "deviceId": "",
+    "deviceType": "desktop",
+    "intervalSec": 5,
+    "cpuTdpW": 35,
+    "gpuTdpW": 0,
+    "baseWatts": 15,
+    "monitorCount": 1,
+    "monitorWattsEach": 18,
+}
+
+
+def default_external_id():
+    host = "".join(ch for ch in (platform.node() or "PC") if ch.isalnum() or ch == "-")
+    return f"PC-{host}"
+
+
+def load_config():
+    cfg = dict(DEFAULTS)
+    if CONFIG_PATH.exists():
+        try:
+            cfg.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
+        except Exception:
+            pass
+    if not cfg.get("externalId"):
+        cfg["externalId"] = default_external_id()
+    return cfg
+
+
+def save_config(cfg):
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    CONFIG_PATH.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+
+
+def file_log(message):
+    line = f"[{time.strftime('%Y-%m-%dT%H:%M:%S')}] {message}"
+    print(line, flush=True)
+    try:
+        with open(LOG_PATH, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except Exception:
+        pass
+
+
+# ------------------------------------------------------------------ metrics
+
+def _run(cmd, timeout=15):
+    # PowerShell/typeperf on pt-BR Windows emit cp1252, not UTF-8.
+    return subprocess.run(
+        cmd, capture_output=True, text=True, encoding="cp1252", errors="replace",
+        timeout=timeout, creationflags=0x08000000,
+    )
+
+
+def cpu_percent():
+    try:
+        r = _run(["typeperf", r"\Processor(_Total)\% Processor Time", "-sc", "1"], timeout=10)
+        lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+        value = float(lines[-1].split(",")[1].replace('"', ""))
+        return value
+    except Exception:
+        r = _run(
+            [
+                "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                "(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average",
+            ],
+            timeout=20,
+        )
+        return float(r.stdout.strip())
+
+
+def nvidia_gpu():
+    try:
+        r = _run(
+            ["nvidia-smi", "--query-gpu=power.draw,utilization.gpu,temperature.gpu",
+             "--format=csv,noheader,nounits"],
+            timeout=6,
+        )
+        parts = [p.strip() for p in r.stdout.strip().splitlines()[0].split(",")]
+        def num(x):
+            try:
+                return float(x)
+            except ValueError:
+                return None
+        return {"powerW": num(parts[0]), "utilPct": num(parts[1]), "tempC": num(parts[2])}
+    except Exception:
+        return None
+
+
+def battery():
+    ps = (
+        "$s=Get-CimInstance -Namespace root\\wmi -ClassName BatteryStatus;"
+        "$c=Get-CimInstance -Namespace root\\wmi -ClassName BatteryFullChargedCapacity;"
+        "[PSCustomObject]@{PowerOnline=$s.PowerOnline;Discharging=$s.Discharging;"
+        "RemainingCapacity=$s.RemainingCapacity;FullChargedCapacity=$c.FullChargedCapacity} "
+        "| ConvertTo-Json -Compress"
+    )
+    r = _run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], timeout=15)
+    row = json.loads(r.stdout.strip())
+    if isinstance(row, list):
+        row = row[0]
+    if row.get("RemainingCapacity") is None:
+        return None
+    return {
+        "powerOnline": bool(row.get("PowerOnline")),
+        "discharging": bool(row.get("Discharging")),
+        "remainingMwh": float(row["RemainingCapacity"]),
+        "fullMwh": float(row["FullChargedCapacity"]) if row.get("FullChargedCapacity") else None,
+    }
+
+
+def lhm_sensors(state):
+    """LibreHardwareMonitor WMI sensors; cached negative probe per process."""
+    if state.get("lhmAvailable") is False:
+        return None
+    try:
+        ps = (
+            "Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor | "
+            "Select-Object Name,SensorType,Value | ConvertTo-Json -Compress -Depth 2"
+        )
+        r = _run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], timeout=15)
+        parsed = json.loads(r.stdout.strip())
+        rows = parsed if isinstance(parsed, list) else [parsed]
+        sensors = [
+            {"name": str(x.get("Name", "")), "type": str(x.get("SensorType", "")), "value": float(x.get("Value"))}
+            for x in rows
+            if isinstance(x, dict) and x.get("Value") is not None
+        ]
+        state["lhmAvailable"] = True
+        power = [s for s in sensors if "power" in s["type"].lower()]
+        cpu_pkg = next(
+            (s["value"] for s in power if any(k in s["name"].lower() for k in ("cpu package", "cpu core", "package"))),
+            None,
+        )
+        return {"cpuPackageW": cpu_pkg, "powerSensors": power}
+    except Exception:
+        state["lhmAvailable"] = False
+        return None
+
+
+def estimate_watts(cpu_pct, gpu, cfg):
+    cpu_w = float(cfg["cpuTdpW"]) * (0.12 + 0.88 * min(100, max(0, cpu_pct)) / 100)
+    gpu_w = 0.0
+    if gpu and gpu.get("powerW") is not None:
+        gpu_w = gpu["powerW"]
+    elif float(cfg.get("gpuTdpW", 0)) > 0 and gpu and gpu.get("utilPct") is not None:
+        gpu_w = float(cfg["gpuTdpW"]) * gpu["utilPct"] / 100
+    total = float(cfg["baseWatts"]) + cpu_w + gpu_w + float(cfg["monitorCount"]) * float(cfg["monitorWattsEach"])
+    return round(total, 1)
+
+
+def battery_slope_watts(history, now_ms):
+    candidates = [h for h in history if 45_000 <= now_ms - h["t"] <= 240_000]
+    if not candidates:
+        return None
+    old = candidates[0]
+    current = history[-1]
+    hours = (now_ms - old["t"]) / 3_600_000
+    if hours <= 0:
+        return None
+    return round(((old["remainingMwh"] - current["remainingMwh"]) / 1000) / hours, 1)
+
+
+def collect(cfg, state):
+    cpu = cpu_percent()
+    gpu = nvidia_gpu()
+    return cpu, gpu, estimate_watts(cpu, gpu, cfg)
+
+
+def is_notebook(cfg):
+    return cfg.get("deviceType", "desktop") == "notebook"
+
+
+# ---------------------------------------------------------------------- API
+
+class Api:
+    def __init__(self, cfg, log):
+        self.cfg = cfg
+        self.log = log
+
+    def call(self, method, path, body=None):
+        url = str(self.cfg["apiUrl"]).rstrip("/") + path
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(url, data=data, method=method)
+        if body is not None:
+            req.add_header("Content-Type", "application/json")
+        if self.cfg.get("accessToken"):
+            req.add_header("Authorization", f"Bearer {self.cfg['accessToken']}")
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                text = resp.read().decode()
+                return resp.status, (json.loads(text) if text else None)
+        except urllib.error.HTTPError as e:
+            text = e.read().decode()
+            try:
+                return e.code, json.loads(text)
+            except Exception:
+                return e.code, {"message": text}
+
+    def login(self):
+        status, data = self.call("POST", "/auth/login", {"email": self.cfg["email"], "password": self.cfg["password"]})
+        # NOTE: call() would attach a stale token header if present; login must not.
+        if status not in (200, 201) or not data or "accessToken" not in data:
+            raise RuntimeError(f"login falhou (HTTP {status}): {(data or {}).get('message', '')}")
+        self.cfg["accessToken"] = data["accessToken"]
+        save_config(self.cfg)
+        return data
+
+    def login_or_register(self):
+        saved_token = self.cfg.get("accessToken", "")
+        self.cfg["accessToken"] = ""
+        try:
+            status, data = self.call("POST", "/auth/login", {"email": self.cfg["email"], "password": self.cfg["password"]})
+            if status in (200, 201) and data and "accessToken" in data:
+                self.cfg["accessToken"] = data["accessToken"]
+                save_config(self.cfg)
+                return
+        except Exception:
+            pass
+        status, data = self.call(
+            "POST", "/auth/register",
+            {"email": self.cfg["email"], "password": self.cfg["password"], "name": self.cfg.get("userName", "Agente Windows")},
+        )
+        if status not in (200, 201) or not data or "accessToken" not in data:
+            self.cfg["accessToken"] = saved_token
+            raise RuntimeError(f"login/registro falhou (HTTP {status}): {(data or {}).get('message', '')}")
+        self.cfg["accessToken"] = data["accessToken"]
+        save_config(self.cfg)
+
+    def ensure_device(self):
+        if self.cfg.get("deviceId"):
+            self.call("PATCH", f"/devices/{self.cfg['deviceId']}",
+                      {"connectionStatus": "online", "subtype": self.cfg["deviceType"], "category": "Computadores"})
+            return
+        status, devices = self.call("GET", "/devices")
+        if status == 200 and isinstance(devices, list):
+            found = next((d for d in devices if d.get("externalId") == self.cfg["externalId"]), None)
+            if found:
+                self.cfg["deviceId"] = found["id"]
+                save_config(self.cfg)
+                self.call("PATCH", f"/devices/{found['id']}",
+                          {"connectionStatus": "online", "subtype": self.cfg["deviceType"], "category": "Computadores"})
+                return
+        status, created = self.call("POST", "/devices", {
+            "name": self.cfg["deviceName"],
+            "manufacturer": "PC Windows",
+            "model": platform.processor() or "Windows PC",
+            "category": "Computadores",
+            "subtype": self.cfg["deviceType"],
+            "externalId": self.cfg["externalId"],
+            "protocol": "Agente Windows",
+            "source": "windows-agent",
+        })
+        if status not in (200, 201) or not created or "id" not in created:
+            raise RuntimeError(f"cadastro do dispositivo falhou (HTTP {status})")
+        self.cfg["deviceId"] = created["id"]
+        save_config(self.cfg)
+
+    def send(self, sample):
+        status, _ = self.call("POST", "/telemetry", sample)
+        if status == 401:
+            self.cfg["accessToken"] = ""
+            self.login()
+            status, _ = self.call("POST", "/telemetry", sample)
+        return status in (200, 201)
+
+
+# ------------------------------------------------------------------- runner
+
+class Runner:
+    def __init__(self, cfg, log):
+        self.cfg = cfg
+        self.log = log
+        self.api = Api(cfg, log)
+        self.state = {"lhmAvailable": None, "batteryHistory": [], "onBattery": False, "lastBatteryLogAt": 0}
+        self.stop_event = threading.Event()
+        self.thread = None
+
+    def start(self):
+        if self.thread and self.thread.is_alive():
+            return
+        self.stop_event.clear()
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+
+    def _spool_append(self, sample):
+        try:
+            with open(SPOOL_PATH, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(sample) + "\n")
+        except Exception:
+            pass
+
+    def _spool_flush(self, max_send=60):
+        if not SPOOL_PATH.exists():
+            return 0
+        lines = [ln for ln in SPOOL_PATH.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        sent = 0
+        remaining = list(lines)
+        while remaining and sent < max_send:
+            try:
+                if self.api.send(json.loads(remaining[0])):
+                    remaining.pop(0)
+                    sent += 1
+                else:
+                    break
+            except Exception:
+                break
+        SPOOL_PATH.write_text("".join(ln + "\n" for ln in remaining), encoding="utf-8")
+        return sent
+
+    def tick(self):
+        cfg = self.cfg
+        cpu_pct, gpu, estimated = collect(cfg, self.state)
+        watts = estimated
+        source = "rede (estimado)" if is_notebook(cfg) else "estimado"
+        battery_info = None
+        charge_w = 0.0
+
+        if is_notebook(cfg):
+            try:
+                battery_info = battery()
+            except Exception:
+                battery_info = None
+            if battery_info and battery_info.get("remainingMwh") is not None:
+                now_ms = int(time.time() * 1000)
+                hist = self.state["batteryHistory"]
+                hist.append({"t": now_ms, **battery_info})
+                self.state["batteryHistory"] = [h for h in hist if now_ms - h["t"] <= 300_000]
+                if not battery_info["powerOnline"]:
+                    if not self.state["onBattery"] or now_ms - self.state["lastBatteryLogAt"] > 120_000:
+                        self.log("Notebook na bateria — sem consumo da rede; nada a enviar.")
+                        self.state["onBattery"] = True
+                        self.state["lastBatteryLogAt"] = now_ms
+                    return
+                self.state["onBattery"] = False
+                slope = battery_slope_watts(self.state["batteryHistory"], now_ms)
+                if slope is not None and slope < 0:
+                    charge_w = abs(slope)
+
+        lhm = None
+        try:
+            lhm = lhm_sensors(self.state)
+        except Exception:
+            lhm = None
+        if lhm and lhm.get("cpuPackageW") is not None:
+            watts = round(
+                lhm["cpuPackageW"]
+                + (gpu["powerW"] if gpu and gpu.get("powerW") is not None else 0)
+                + float(cfg["baseWatts"])
+                + float(cfg["monitorCount"]) * float(cfg["monitorWattsEach"]),
+                1,
+            )
+            source = "rede (LHM real parcial)" if is_notebook(cfg) else "LHM (real parcial)"
+
+        if charge_w > 0:
+            watts = round(watts + charge_w, 1)
+            source = "rede (LHM + carga real)" if "LHM" in source else "rede (estimado + carga real)"
+
+        sample = {
+            "deviceId": cfg["deviceId"],
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "watts": watts,
+            "source": "windows-agent",
+        }
+        bat_pct = ""
+        if battery_info and battery_info.get("fullMwh"):
+            bat_pct = f" bat={round(battery_info['remainingMwh'] / battery_info['fullMwh'] * 100)}%"
+        gpu_info = ""
+        if gpu:
+            gpu_info = f" gpu={gpu['powerW']}W" if gpu.get("powerW") is not None else f" gpu={gpu.get('utilPct')}%"
+        if self.api.send(sample):
+            flushed = self._spool_flush()
+            self.log(f"ok {watts}W [{source}] cpu={round(cpu_pct)}%{bat_pct}{gpu_info}" + (f" (spool: {flushed})" if flushed else ""))
+        else:
+            self._spool_append(sample)
+            self.log(f"API indisponível — amostra {watts}W [{source}] no spool")
+
+    def _loop(self):
+        # Startup retry: at boot the API/Docker may not be up yet — keep
+        # trying instead of dying (a service must survive a slow backend).
+        while not self.stop_event.is_set():
+            try:
+                if not self.cfg.get("accessToken"):
+                    self.api.login_or_register()
+                self.api.ensure_device()
+                break
+            except Exception as exc:
+                self.log(f"aguardando API servico ({exc}) — nova tentativa em 15s")
+                self.stop_event.wait(15)
+        if self.stop_event.is_set():
+            return
+        self.log(f"monitorando {self.cfg['deviceName']} a cada {self.cfg['intervalSec']}s")
+        while not self.stop_event.is_set():
+            try:
+                self.tick()
+            except Exception as exc:
+                self.log(f"tick falhou: {exc}")
+            self.stop_event.wait(float(self.cfg.get("intervalSec", 5)))
+
+
+# ------------------------------------------------------------------ autostart
+
+def _self_command():
+    """(execute, argument) for the scheduled task / Run key."""
+    if getattr(sys, "frozen", False):
+        return sys.executable, "--service"
+    return sys.executable, f'"{Path(__file__).resolve()}" --service'
+
+
+def install_task_elevated():
+    """Create SYSTEM AtStartup task via a generated PS1 + ShellExecute runas.
+    Returns True if the task appears afterwards."""
+    helper = CONFIG_DIR / "install-task.ps1"
+    exe_path, exe_arg = _self_command()
+    exe_ps = exe_path.replace("'", "''")
+    arg_ps = exe_arg.replace("'", "''")
+    helper.write_text(
+        "$ErrorActionPreference='Stop'\n"
+        f"$exe = '{exe_ps}'\n"
+        f"$arg = '{arg_ps}'\n"
+        "$action = New-ScheduledTaskAction -Execute $exe -Argument $arg\n"
+        "$trigger = New-ScheduledTaskTrigger -AtStartup\n"
+        "$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest\n"
+        "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)\n"
+        "Register-ScheduledTask -TaskName 'EnergyHub Agent' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'EnergyHub Agent (Windows) - telemetria de energia' -Force | Out-Null\n",
+        encoding="ascii",
+    )
+    import ctypes
+
+    rc = ctypes.windll.shell32.ShellExecuteW(
+        None, "runas", "powershell.exe",
+        f'-NoProfile -ExecutionPolicy Bypass -File "{helper}"', None, 1,
+    )
+    if rc <= 32:
+        return False
+    # Poll: the UAC prompt may take a while for the user to approve.
+    for _ in range(20):
+        time.sleep(3)
+        r = subprocess.run(
+            ["schtasks.exe", "/query", "/tn", "EnergyHub Agent"],
+            capture_output=True, text=True, timeout=20,
+        )
+        if r.returncode == 0:
+            return True
+    return False
+
+
+def install_run_key():
+    import winreg
+
+    key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE)
+    winreg.SetValueEx(key, "EnergyHubAgent", 0, winreg.REG_SZ, _self_command())
+    winreg.CloseKey(key)
+
+
+def remove_autostart():
+    try:
+        import winreg
+
+        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run", 0, winreg.KEY_SET_VALUE)
+        winreg.DeleteValue(key, "EnergyHubAgent")
+        winreg.CloseKey(key)
+    except FileNotFoundError:
+        pass
+    except Exception:
+        pass
+
+
+def acquire_lock():
+    if LOCK_PATH.exists():
+        try:
+            pid = int(LOCK_PATH.read_text(encoding="utf-8").strip())
+            if pid != os.getpid():
+                os.kill(pid, 0)
+                return False
+        except (ValueError, ProcessLookupError, PermissionError, OSError):
+            pass
+    LOCK_PATH.write_text(str(os.getpid()), encoding="utf-8")
+    return True
+
+
+def release_lock():
+    try:
+        if LOCK_PATH.exists() and LOCK_PATH.read_text(encoding="utf-8").strip() == str(os.getpid()):
+            LOCK_PATH.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+# ------------------------------------------------------------------------ GUI
+
+BG = "#0A0E0C"
+CARD = "#121815"
+CARD2 = "#161E1A"
+ACCENT = "#2BE080"
+TEXT = "#E9F6EF"
+SUB = "#9FB8AC"
+BORDER = "#24352D"
+ENTRY = "#0E1310"
+DANGER = "#F87171"
+
+
+class AgentApp:
+    def __init__(self, root):
+        import tkinter as tk
+        from tkinter import messagebox
+
+        self.tk = tk
+        self.messagebox = messagebox
+        self.root = root
+        self.cfg = load_config()
+        self.runner = None
+        self.log_queue = queue.Queue()
+        self._build()
+        self.root.after(120, self._poll_log)
+
+    # -- logging bridge (worker threads -> queue -> Tk)
+    def log(self, msg):
+        self.log_queue.put(msg)
+        file_log(msg)
+
+    def _poll_log(self):
+        try:
+            while True:
+                msg = self.log_queue.get_nowait()
+                self.log_text.configure(state="normal")
+                self.log_text.insert("end", msg + "\n")
+                self.log_text.see("end")
+                self.log_text.configure(state="disabled")
+        except queue.Empty:
+            pass
+        self.root.after(150, self._poll_log)
+
+    def _entry(self, parent, label, initial, width=None, show=None):
+        frame = self.tk.Frame(parent, bg=CARD)
+        self.tk.Label(frame, text=label, bg=CARD, fg=SUB, font=("Segoe UI", 9)).pack(anchor="w")
+        var = self.tk.StringVar(value=str(initial))
+        entry = self.tk.Entry(
+            frame, textvariable=var, width=width or 28, show=show,
+            bg=ENTRY, fg=TEXT, insertbackground=TEXT, relief="solid", bd=1,
+            highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACCENT,
+            font=("Segoe UI", 11),
+        )
+        entry.pack(fill="x", pady=(2, 0))
+        frame.pack(fill="x", pady=(4, 0))
+        return var
+
+    def _build(self):
+        tk = self.tk
+        root = self.root
+        root.title("EnergyHub Agent")
+        root.configure(bg=BG)
+        root.geometry("560x780+60+20")
+        root.resizable(True, True)
+
+        # header
+        header = tk.Frame(root, bg=BG)
+        header.pack(fill="x", padx=22, pady=(12, 4))
+        tk.Label(header, text="⚡", bg=BG, fg=ACCENT, font=("Segoe UI", 26, "bold")).pack(side="left")
+        titles = tk.Frame(header, bg=BG)
+        titles.pack(side="left", padx=(8, 0))
+        tk.Label(titles, text="ENERGYHUB AGENT", bg=BG, fg=TEXT, font=("Segoe UI", 17, "bold")).pack(anchor="w")
+        tk.Label(titles, text="Energia deste PC no seu painel — em tempo real", bg=BG, fg=SUB, font=("Segoe UI", 10)).pack(anchor="w")
+        self.status_var = tk.StringVar(value="● Parado")
+        tk.Label(header, textvariable=self.status_var, bg=BG, fg=SUB, font=("Segoe UI", 11, "bold")).pack(side="right")
+
+        def card(title):
+            outer = tk.Frame(root, bg=BORDER, padx=1, pady=1)
+            outer.pack(fill="x", padx=22, pady=5)
+            inner = tk.Frame(outer, bg=CARD)
+            inner.pack(fill="both", expand=True, padx=1, pady=1)
+            tk.Label(inner, text=title, bg=CARD, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=14, pady=(7, 1))
+            body = tk.Frame(inner, bg=CARD)
+            body.pack(fill="x", padx=14, pady=(0, 8))
+            return body
+
+        # conexao
+        body = card("Conexão com o EnergyHub")
+        self.var_api = self._entry(body, "Endereço do painel (API)", self.cfg["apiUrl"])
+        self.var_email = self._entry(body, "E-mail da sua conta EnergyHub", self.cfg["email"])
+        self.var_pass = self._entry(body, "Senha", self.cfg["password"], show="●")
+
+        type_frame = tk.Frame(body, bg=CARD)
+        type_frame.pack(fill="x", pady=(10, 0))
+        tk.Label(type_frame, text="Tipo deste computador", bg=CARD, fg=SUB, font=("Segoe UI", 9)).pack(anchor="w")
+        self.var_type = tk.StringVar(value=self.cfg.get("deviceType", "desktop"))
+        for value, label_text in [
+            ("notebook", "Notebook — envia só com o carregador conectado"),
+            ("desktop", "Computador desktop — sempre no plugue, envia sempre"),
+        ]:
+            tk.Radiobutton(
+                type_frame, text=label_text, value=value, variable=self.var_type,
+                bg=CARD, fg=TEXT, activebackground=CARD, activeforeground=TEXT,
+                selectcolor=CARD2, font=("Segoe UI", 10), anchor="w",
+            ).pack(anchor="w", pady=1)
+
+        # perfil
+        body2 = card("Perfil de potência deste PC (estimativa quando não há sensor)")
+        cols = tk.Frame(body2, bg=CARD)
+        cols.pack(fill="x")
+        left = tk.Frame(cols, bg=CARD)
+        left.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        right = tk.Frame(cols, bg=CARD)
+        right.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        self.var_cpu = self._entry(left, "TDP do processador (W)", self.cfg["cpuTdpW"])
+        self.var_base = self._entry(left, "Base: placa/periféricos (W)", self.cfg["baseWatts"])
+        self.var_mon_n = self._entry(right, "Monitores (qtd)", self.cfg["monitorCount"])
+        self.var_mon_w = self._entry(right, "W por monitor", self.cfg["monitorWattsEach"])
+        self.var_interval = self.tk.StringVar(value=str(self.cfg["intervalSec"]))
+
+        self.var_auto = tk.BooleanVar(value=True)
+        tk.Checkbutton(
+            body2, text="Iniciar com o Windows (roda em segundo plano, mesmo com a tela bloqueada)",
+            variable=self.var_auto, bg=CARD, fg=TEXT, activebackground=CARD, activeforeground=TEXT,
+            selectcolor=CARD2, font=("Segoe UI", 10), anchor="w",
+        ).pack(anchor="w", pady=(10, 0))
+
+        # acoes
+        actions = tk.Frame(root, bg=BG)
+        actions.pack(fill="x", padx=22, pady=(10, 4))
+        self.btn_start = tk.Button(
+            actions, text="Conectar e iniciar", command=self._on_start,
+            bg=ACCENT, fg="#04150B", activebackground=ACCENT, activeforeground="#04150B",
+            relief="flat", font=("Segoe UI", 12, "bold"), padx=18, pady=8, cursor="hand2",
+        )
+        self.btn_start.pack(side="left")
+        self.btn_stop = tk.Button(
+            actions, text="Parar", command=self._on_stop, state="disabled",
+            bg=CARD2, fg=TEXT, activebackground=CARD2, relief="solid", bd=1,
+            highlightthickness=0, font=("Segoe UI", 12), padx=18, pady=8, cursor="hand2",
+        )
+        self.btn_stop.pack(side="left", padx=(10, 0))
+
+        # log
+        body3 = card("Atividade")
+        self.log_text = tk.Text(
+            body3, height=3, bg=ENTRY, fg=SUB, relief="solid", bd=1,
+            highlightthickness=0, font=("Consolas", 9), state="disabled", wrap="word",
+        )
+        self.log_text.pack(fill="x")
+        tk.Label(root, text="Watts estimados por TDP×uso quando não há sensor real (bateria/LHM/GPU). Ajuste o perfil acima.", bg=BG, fg=SUB, font=("Segoe UI", 8)).pack(pady=(2, 12))
+
+    def _collect_cfg(self):
+        cfg = dict(self.cfg)
+        cfg.update({
+            "apiUrl": self.var_api.get().strip() or DEFAULTS["apiUrl"],
+            "email": self.var_email.get().strip(),
+            "password": self.var_pass.get(),
+            "deviceType": self.var_type.get(),
+            "deviceName": platform.node() or "Meu PC",
+            "cpuTdpW": float(self.var_cpu.get().replace(",", ".") or DEFAULTS["cpuTdpW"]),
+            "baseWatts": float(self.var_base.get().replace(",", ".") or DEFAULTS["baseWatts"]),
+            "monitorCount": int(float(self.var_mon_n.get().replace(",", ".") or 1)),
+            "monitorWattsEach": float(self.var_mon_w.get().replace(",", ".") or DEFAULTS["monitorWattsEach"]),
+            "intervalSec": max(2, int(float(self.var_interval.get().replace(",", ".") or 5))),
+        })
+        if not cfg["externalId"]:
+            cfg["externalId"] = default_external_id()
+        return cfg
+
+    def _set_running(self, running):
+        self.status_var.set("● Rodando" if running else "● Parado")
+        self.btn_start.configure(state="disabled" if running else "normal")
+        self.btn_stop.configure(state="normal" if running else "disabled")
+
+    def _on_start(self):
+        try:
+            self.cfg = self._collect_cfg()
+        except ValueError:
+            self.messagebox.showerror("EnergyHub Agent", "Confira os números do perfil (TDP, base, monitores, intervalo).")
+            return
+        if not self.cfg["email"] or not self.cfg["password"]:
+            self.messagebox.showwarning("EnergyHub Agent", "Informe e-mail e senha da sua conta EnergyHub.")
+            return
+        save_config(self.cfg)
+        self.log("conectando...")
+
+        def worker():
+            try:
+                api = Api(self.cfg, self.log)
+                api.login_or_register()
+                self.cfg = api.cfg
+                api.ensure_device()
+                save_config(self.cfg)
+                self.log("conectado! iniciando monitoramento...")
+                if self.var_auto.get():
+                    self._install_autostart()
+                self.runner = Runner(self.cfg, self.log)
+                self.runner.start()
+                self.root.after(0, lambda: self._set_running(True))
+            except Exception as exc:
+                self.log(f"falha ao conectar: {exc}")
+                self.root.after(0, lambda: self.messagebox.showerror("EnergyHub Agent", f"Não consegui conectar:\n{exc}"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _install_autostart(self):
+        # Prefer SYSTEM scheduled task at startup (pre-logon, survives lock);
+        # fall back to the per-user Run key if elevation is declined/denied.
+        try:
+            if install_task_elevated():
+                self.log("instalado: inicia com o Windows como serviço (SYSTEM)")
+                return
+            self.log("tarefa SYSTEM não criada (UAC negado?) — usando inicialização do usuário")
+        except Exception as exc:
+            self.log(f"tarefa agendada falhou ({exc}) — usando Run key do usuário")
+        try:
+            install_run_key()
+            self.log("instalado: inicia ao fazer logon no Windows (Run key)")
+        except Exception as exc:
+            self.log(f"não consegui ativar a inicialização automática: {exc}")
+
+    def _on_stop(self):
+        if self.runner:
+            self.runner.stop()
+        self._set_running(False)
+        self.log("monitoramento parado (o serviço instalado continua valendo no próximo boot)")
+
+
+# --------------------------------------------------------------------- main
+
+def service_main():
+    cfg = load_config()
+    if not acquire_lock():
+        file_log("Outra instância já está rodando — encerrando.")
+        return 1
+
+    def log(msg):
+        file_log(msg)
+
+    runner = Runner(cfg, log)
+    try:
+        runner.start()
+        # Runner thread does the work; join it in the main thread.
+        while runner.thread and runner.thread.is_alive():
+            runner.thread.join(timeout=1)
+    except KeyboardInterrupt:
+        runner.stop()
+    finally:
+        release_lock()
+    return 0
+
+
+def dry_run():
+    cfg = load_config()
+    state = {}
+    cpu_pct, gpu, watts = collect(cfg, state)
+    bat = None
+    if is_notebook(cfg):
+        try:
+            bat = battery()
+        except Exception:
+            bat = None
+    lhm = None
+    try:
+        probe = {}
+        lhm = lhm_sensors(probe)
+    except Exception:
+        lhm = None
+    print(json.dumps({
+        "cpuPct": round(cpu_pct, 1),
+        "gpu": gpu,
+        "estimatedWatts": watts,
+        "battery": bat,
+        "lhm": lhm,
+        "deviceType": cfg.get("deviceType", "desktop"),
+        "wouldSendToPanel": not (is_notebook(cfg) and bat and not bat["powerOnline"]),
+    }, indent=2, default=str))
+
+
+def main():
+    args = sys.argv[1:]
+    if "--service" in args:
+        return service_main()
+    if "--dry-run" in args:
+        dry_run()
+        return 0
+    if "--help" in args or "-h" in args:
+        print("EnergyHub Agent — abra o .exe para o painel grafico.")
+        print("Uso: EnergyHubAgent.exe [--service|--dry-run]")
+        return 0
+    import tkinter as tk
+
+    root = tk.Tk()
+    AgentApp(root)
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

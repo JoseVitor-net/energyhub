@@ -196,6 +196,23 @@ export function upsertApiDevice(api: ApiDeviceLike): string {
   return device.id;
 }
 
+/**
+ * Remove the locally-seeded simulated demo devices (and their samples).
+ * Called after a successful API merge that brings real devices — the panel
+ * then shows only equipment the user actually added/connected.
+ */
+export function purgeSeededSimulators() {
+  const removed = state.devices.filter(d => d.source === 'simulator' && d.id.startsWith('sim-'));
+  if (removed.length === 0) return;
+  const removedIds = new Set(removed.map(d => d.id));
+  state = {
+    ...state,
+    devices: state.devices.filter(d => !removedIds.has(d.id)),
+    samples: state.samples.filter(s => !removedIds.has(s.deviceId)),
+  };
+  emit();
+}
+
 export function updateSettings(patch: Partial<Settings>) {
   state = {...state, settings: {...state.settings, ...patch}};
   emit();
