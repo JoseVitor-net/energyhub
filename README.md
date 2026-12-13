@@ -6,6 +6,10 @@ Stack: **React 19 + Astryx Design System (Meta)** no front, **NestJS 12 + Prisma
 
 > Escopo desta fase: **somente web**. App Android/APK e descoberta automática de dispositivos ficam para fases futuras.
 
+![Painel EnergyHub — central de energia](docs/screenshots/overview.png)
+
+![Monitoramento energético ao vivo](docs/screenshots/monitoramento.png)
+
 ## Estrutura
 
 ```
