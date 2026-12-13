@@ -4,6 +4,8 @@ import {Heading, Text} from '@astryxdesign/core/Text';
 import {Card} from '@astryxdesign/core/Card';
 import {Badge} from '@astryxdesign/core/Badge';
 import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Icon} from '@astryxdesign/core/Icon';
+import {ArrowDownIcon, ArrowUpIcon} from '@heroicons/react/24/outline';
 import type {ConnectionStatus, Device} from '../lib/types';
 import {AnimatedNumber, Sparkline} from './charts';
 
@@ -14,7 +16,9 @@ export function PageFrame({children}: {children: ReactNode}) {
       height="fill"
       content={
         <LayoutContent role="main" padding={6}>
-          <VStack gap={6}>{children}</VStack>
+          <VStack gap={6} className="eh-enter">
+            {children}
+          </VStack>
         </LayoutContent>
       }
     />
@@ -47,7 +51,7 @@ export function PageHeader({
   );
 }
 
-/** Headline tile — adapted from the dashboard template's MetricCard. */
+/** Headline tile — adapted from the dashboard template's MetricCard (icon + trend + sparkline). */
 export function MetricCard({
   label,
   displayValue,
@@ -56,6 +60,9 @@ export function MetricCard({
   note,
   sparkline,
   sparkColor,
+  icon,
+  trendPct,
+  trendLabel,
 }: {
   label: string;
   displayValue?: string;
@@ -64,13 +71,19 @@ export function MetricCard({
   note?: string;
   sparkline?: number[];
   sparkColor?: string;
+  icon?: ReactNode;
+  trendPct?: number | null;
+  trendLabel?: string;
 }) {
   return (
-    <Card>
+    <Card elevation="low">
       <VStack gap={2}>
-        <Heading level={4} accessibilityLevel={3}>
-          {label}
-        </Heading>
+        <HStack hAlign="between" vAlign="center">
+          <Heading level={4} accessibilityLevel={3}>
+            {label}
+          </Heading>
+          {icon}
+        </HStack>
         <Heading level={2} accessibilityLevel={4}>
           {numericValue !== undefined && format ? (
             <AnimatedNumber value={numericValue} format={format} />
@@ -78,6 +91,20 @@ export function MetricCard({
             displayValue
           )}
         </Heading>
+        {trendPct !== undefined && trendPct !== null ? (
+          <HStack gap={1} vAlign="center">
+            <Icon
+              icon={trendPct >= 0 ? ArrowUpIcon : ArrowDownIcon}
+              size="xsm"
+              color={trendPct >= 0 ? 'success' : 'error'}
+            />
+            <Text type="supporting" color="secondary">
+              {trendPct >= 0 ? '+' : ''}
+              {trendPct.toLocaleString('pt-BR', {maximumFractionDigits: 1})}%{' '}
+              {trendLabel ?? ''}
+            </Text>
+          </HStack>
+        ) : null}
         {note ? (
           <Text type="supporting" color="secondary">
             {note}

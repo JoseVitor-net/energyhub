@@ -23,8 +23,16 @@ import {
   latestByDevice,
   startOfDay,
 } from '../lib/energy';
-import {fmtBrl, fmtHourLabel, fmtKwh, fmtNumber, fmtTimestamp, fmtWatts, pctChange} from '../lib/format';
-import {CHART_COLORS, EnergyBarChart, WattsAreaChart} from '../components/charts';
+import {fmtBrl, fmtHourLabel, fmtKwh, fmtNumber, fmtTime, fmtTimestamp, fmtWatts, pctChange} from '../lib/format';
+import {AnimatedNumber, CHART_COLORS, EnergyBarChart, WattsAreaChart} from '../components/charts';
+import {NavIcon} from '@astryxdesign/core/NavIcon';
+import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {
+  BanknotesIcon,
+  BoltIcon,
+  CalendarDaysIcon,
+  ChartBarIcon,
+} from '@heroicons/react/24/outline';
 import {MetricCard, PageFrame, PageHeader} from '../components/widgets';
 import type {Device} from '../lib/types';
 
@@ -53,6 +61,17 @@ export default function OverviewPage() {
   const onlineCount = devices.filter(d => d.connectionStatus === 'online').length;
 
   const todayChange = pctChange(today.kwh, yesterdayWindow.kwh);
+  const prevWeek = energyInWindow(samples, addDays(todayStart, -13), addDays(todayStart, -6), tariff);
+  const weekChange = pctChange(week.kwh, prevWeek.kwh);
+  const prevMonthWindow = energyInWindow(
+    samples,
+    startOfDay(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+    startOfDay(new Date(now.getFullYear(), now.getMonth(), 1)),
+    tariff,
+  );
+  const monthChange = pctChange(month.kwh, prevMonthWindow.kwh);
+  const lastSampleAt = samples.length > 0 ? samples[samples.length - 1].timestamp : null;
+  const demandPct = Math.round((totalWatts / 10000) * 100);
 
   const hourly = useMemo(
     () =>
@@ -174,22 +193,74 @@ export default function OverviewPage() {
         }
       />
 
-      <VStack gap={6}>
-        <Heading level={3} accessibilityLevel={2}>
-          Consumo ao longo do dia
-        </Heading>
-        <WattsAreaChart data={hourly} name="Potência média" />
-        <HStack gap={2} vAlign="center">
-          <Icon icon={StopIcon} size="xsm" style={{color: CHART_COLORS.watts}} />
-          <Text type="supporting" color="secondary">
-            Potência média por hora (W) — todos os equipamentos
-          </Text>
-        </HStack>
-      </VStack>
+      <Card elevation="med">
+        <Grid columns={{minWidth: 300, max: 2, repeat: 'fit'}} gap={6}>
+          <VStack gap={3}>
+            <HStack gap={2} vAlign="center">
+              <NavIcon icon={<Icon icon={BoltIcon} size="md" />} />
+              <Heading level={3} accessibilityLevel={2}>
+                Potência total agora
+              </Heading>
+            </HStack>
+            <Heading level={1} type="display-1">
+              <AnimatedNumber value={totalWatts} format={fmtWatts} />
+            </Heading>
+            <HStack gap={2} vAlign="center">
+              <StatusDot
+                variant={onlineCount > 0 ? 'success' : 'neutral'}
+                label={`${onlineCount} de ${devices.length} equipamentos online`}
+                isPulsing={onlineCount > 0}
+              />
+              <Text type="body" color="secondary">
+                {onlineCount} de {devices.length} equipamentos online
+                {lastSampleAt ? ` · última medição ${fmtTime(lastSampleAt)}` : ''}
+              </Text>
+            </HStack>
+            <ProgressBar value={totalWatts} max={10000} label="Demanda atual" />
+            <Text type="supporting" color="secondary">
+              Demanda de referência: 10.000 W (chuveiro + ar-condicionado são os maiores vilões)
+            </Text>
+          </VStack>
+          <VStack gap={2}>
+            <Heading level={4} accessibilityLevel={3}>
+              Atividade recente — {demandPct}% da demanda
+            </Heading>
+            {recentSamples.slice(0, 5).map(s => (
+              <HStack key={s.id} hAlign="between" vAlign="center">
+                <Text type="body" color="secondary">
+                  {deviceName(s.deviceId)} · {fmtTime(s.timestamp)}
+                </Text>
+                <Text type="body" weight="semibold">
+                  {fmtWatts(s.watts)}
+                </Text>
+              </HStack>
+            ))}
+            <Text type="supporting" color="secondary">
+              Atualiza a cada {settings.simulatorIntervalSec}s · pico típico no banho da manhã
+            </Text>
+          </VStack>
+        </Grid>
+      </Card>
+
+      <Card elevation="low">
+        <VStack gap={4}>
+          <Heading level={3} accessibilityLevel={2}>
+            Consumo ao longo do dia
+          </Heading>
+          <WattsAreaChart data={hourly} name="Potência média" />
+          <HStack gap={2} vAlign="center">
+            <Icon icon={StopIcon} size="xsm" style={{color: CHART_COLORS.watts}} />
+            <Text type="supporting" color="secondary">
+              Potência média por hora (W) — todos os equipamentos
+            </Text>
+          </HStack>
+        </VStack>
+      </Card>
 
       <Grid columns={{minWidth: 240, max: 4, repeat: 'fit'}} gap={4}>
         <MetricCard
           label="Potência total atual"
+          icon={<Icon icon={BoltIcon} size="sm" color="accent" />}
           numericValue={totalWatts}
           format={fmtWatts}
           note={`${onlineCount} de ${devices.length} equipamentos online`}
@@ -197,28 +268,33 @@ export default function OverviewPage() {
         />
         <MetricCard
           label="Consumo hoje"
+          icon={<Icon icon={CalendarDaysIcon} size="sm" color="accent" />}
           numericValue={today.kwh}
           format={fmtKwh}
-          note={
-            todayChange === null
-              ? 'Sem dia anterior completo para comparar'
-              : `${todayChange >= 0 ? '+' : ''}${fmtNumber(todayChange, 1)}% vs. ontem`
-          }
+          trendPct={todayChange}
+          trendLabel="vs. ontem"
+          note={todayChange === null ? 'Sem dia anterior completo para comparar' : undefined}
           sparkline={daily14.map(d => d.kwh)}
           sparkColor={CHART_COLORS.energy}
         />
         <MetricCard
           label="Últimos 7 dias"
+          icon={<Icon icon={ChartBarIcon} size="sm" color="accent" />}
           numericValue={week.kwh}
           format={fmtKwh}
+          trendPct={weekChange}
+          trendLabel="vs. semana anterior"
           note={`Custo estimado: ${fmtBrl(week.costBrl)}`}
           sparkline={last7.map(d => d.kwh)}
           sparkColor={CHART_COLORS.energy}
         />
         <MetricCard
           label="Este mês"
+          icon={<Icon icon={BanknotesIcon} size="sm" color="accent" />}
           numericValue={month.kwh}
           format={fmtKwh}
+          trendPct={monthChange}
+          trendLabel="vs. mês anterior"
           note={`Custo estimado: ${fmtBrl(month.costBrl)} · tarifa ${fmtBrl(tariff)}/kWh`}
           sparkline={daily14.map(d => d.kwh)}
         />

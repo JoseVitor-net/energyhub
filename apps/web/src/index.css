@@ -2,6 +2,47 @@
 @import '@astryxdesign/core/reset.css';
 @import '@astryxdesign/core/astryx.css';
 
+/* Subtle energy glow behind the Astryx surfaces (token-driven, no hex). */
+body {
+  background-image:
+    radial-gradient(58rem 28rem at 85% -10%, color-mix(in srgb, var(--color-accent) 9%, transparent), transparent 60%),
+    radial-gradient(46rem 24rem at -10% 110%, color-mix(in srgb, var(--color-data-categorical-cyan) 7%, transparent), transparent 55%);
+  background-attachment: fixed;
+}
+
+/* Page entrance used by PageFrame (components own layout; this only animates opacity/transform). */
+@keyframes eh-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.eh-enter {
+  animation: eh-enter 0.45s ease both;
+}
+
+@keyframes eh-pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 18px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.eh-pulse-ring {
+  border-radius: var(--radius-full);
+  animation: eh-pulse-ring 1.4s ease-out infinite;
+}
+
 /* EnergyHub motion is intentionally light (CSS transitions + chart tweens).
    Honour reduced-motion globally. */
 @media (prefers-reduced-motion: reduce) {

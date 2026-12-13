@@ -1,6 +1,7 @@
 import {useMemo, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {VStack, HStack} from '@astryxdesign/core/Layout';
+import {Grid} from '@astryxdesign/core/Grid';
 import {Text} from '@astryxdesign/core/Text';
 import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
@@ -9,7 +10,7 @@ import type {TableColumn} from '@astryxdesign/core/Table';
 import {deleteDevice, useEnergyStore} from '../lib/store';
 import {deviceSamples, energyInWindow, latestByDevice, startOfDay} from '../lib/energy';
 import {fmtKwh, fmtWatts} from '../lib/format';
-import {DeviceStatus, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
+import {DeviceStatus, MetricCard, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
 import type {Device} from '../lib/types';
 
 interface DeviceRow extends Record<string, unknown> {
@@ -146,6 +147,22 @@ export default function DevicesPage() {
         startIcon="search"
         width="100%"
       />
+      <Grid columns={{minWidth: 200, max: 4, repeat: 'fit'}} gap={4}>
+        <MetricCard label="Equipamentos monitorados" displayValue={String(devices.length)} />
+        <MetricCard
+          label="Online agora"
+          displayValue={String(devices.filter(d => d.connectionStatus === 'online').length)}
+          note="StatusDot pulsante na tabela abaixo"
+        />
+        <MetricCard
+          label="Offline"
+          displayValue={String(devices.filter(d => d.connectionStatus === 'offline').length)}
+        />
+        <MetricCard
+          label="Com medição hoje"
+          displayValue={String(devices.filter(d => deviceSamples(samples, d.id).some(s => new Date(s.timestamp) >= todayStart)).length)}
+        />
+      </Grid>
       <Table<DeviceRow>
         data={rows}
         columns={columns}

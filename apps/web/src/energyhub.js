@@ -351,6 +351,14 @@ export const energyhubTheme = {
       "variant:destructive": {
         "backgroundColor": "var(--color-error-muted)",
         "color": "var(--color-on-error-muted)"
+      },
+      "base": {
+        ":hover": {
+          "transform": "translateY(-1px)"
+        },
+        ":active": {
+          "transform": "translateY(0)"
+        }
       }
     },
     "badge": {
@@ -476,6 +484,15 @@ export const energyhubTheme = {
     "section": {
       "base": {
         "padding": "var(--spacing-3)"
+      }
+    },
+    "side-nav-item": {
+      "base": {
+        "borderRadius": "var(--radius-element)"
+      },
+      "selected": {
+        "backgroundColor": "var(--color-accent-muted)",
+        "color": "var(--color-text-accent)"
       }
     }
   },

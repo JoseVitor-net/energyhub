@@ -117,7 +117,7 @@ export function WattsAreaChart({
           strokeWidth={2}
           fill="url(#wattsFill)"
           dot={false}
-          animationDuration={600}
+          isAnimationActive={false}
         />
       </AreaChart>
     </ResponsiveContainer>
@@ -161,7 +161,7 @@ export function EnergyBarChart({
           name={name}
           fill={CHART_COLORS.energy}
           radius={[6, 6, 0, 0]}
-          animationDuration={600}
+          isAnimationActive={false}
           maxBarSize={36}
         />
         {showPrevious ? (
@@ -170,7 +170,7 @@ export function EnergyBarChart({
             name="Período anterior"
             fill={CHART_COLORS.previous}
             radius={[6, 6, 0, 0]}
-            animationDuration={600}
+            isAnimationActive={false}
             maxBarSize={36}
           />
         ) : null}

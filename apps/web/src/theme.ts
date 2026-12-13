@@ -42,5 +42,20 @@ export const energyhubTheme = defineTheme({
         boxShadow: 'var(--shadow-low)',
       },
     },
+    button: {
+      base: {
+        ':hover': {transform: 'translateY(-1px)'},
+        ':active': {transform: 'translateY(0)'},
+      },
+    },
+    'side-nav-item': {
+      base: {
+        borderRadius: 'var(--radius-element)',
+      },
+      selected: {
+        backgroundColor: 'var(--color-accent-muted)',
+        color: 'var(--color-text-accent)',
+      },
+    },
   },
 });

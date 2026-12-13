@@ -1,4 +1,4 @@
-import {useEffect, useRef} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Navigate, Route, Routes, useLocation, useNavigate} from 'react-router-dom';
 import {AppShell} from '@astryxdesign/core/AppShell';
 import {SideNav, SideNavHeading, SideNavItem, SideNavSection} from '@astryxdesign/core/SideNav';
@@ -9,6 +9,12 @@ import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
 import {Icon} from '@astryxdesign/core/Icon';
 import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {Center} from '@astryxdesign/core/Center';
+import {Spinner} from '@astryxdesign/core/Spinner';
+import {NavIcon} from '@astryxdesign/core/NavIcon';
+import {Banner} from '@astryxdesign/core/Banner';
+import {ProgressBar} from '@astryxdesign/core/ProgressBar';
+import {Heading} from '@astryxdesign/core/Text';
 import {
   BoltIcon,
   ClockIcon,
@@ -30,6 +36,8 @@ import LoginPage from './pages/login';
 import {addSamples, getState, tickSimulator, useEnergyStore} from './lib/store';
 import {apiHealth, subscribeApiTelemetry} from './lib/api';
 import {fmtBrl} from './lib/format';
+import {fmtWatts} from './lib/format';
+import {currentTotalWatts} from './lib/energy';
 
 const NAV_ITEMS = [
   {path: '/', label: 'Overview', icon: HomeIcon},
@@ -43,8 +51,28 @@ const NAV_ITEMS = [
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
-  const {devices, settings} = useEnergyStore();
+  const {devices, samples, settings} = useEnergyStore();
   const apiLiveRef = useRef(false);
+
+  // Branded opening: short animated splash (skipped for reduced-motion users).
+  const [intro, setIntro] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  const [introProgress, setIntroProgress] = useState(0);
+  useEffect(() => {
+    if (!intro) return;
+    const started = Date.now();
+    const iv = window.setInterval(() => {
+      setIntroProgress(Math.min(100, ((Date.now() - started) / 1550) * 100));
+    }, 30);
+    const to = window.setTimeout(() => setIntro(false), 1650);
+    return () => {
+      window.clearInterval(iv);
+      window.clearTimeout(to);
+    };
+  }, [intro]);
 
   const hasSimulatorDevices = devices.some(d => d.source === 'simulator');
   const onlineCount = devices.filter(d => d.connectionStatus === 'online').length;
@@ -105,15 +133,51 @@ export default function App() {
       ? location.pathname === '/'
       : location.pathname.startsWith(path);
 
+  if (intro) {
+    return (
+      <Center height="100dvh">
+        <VStack gap={4} align="center" className="eh-enter">
+          <VStack className="eh-pulse-ring">
+            <NavIcon icon={<Icon icon={BoltIcon} size="lg" />} />
+          </VStack>
+          <VStack gap={1} align="center">
+            <Heading level={1}>ENERGYHUB</Heading>
+            <Text type="supporting" color="secondary">
+              DARK ENERGY INTELLIGENCE
+            </Text>
+          </VStack>
+          <VStack width={240}>
+            <ProgressBar value={introProgress} max={100} label="Carregando" isLabelHidden />
+          </VStack>
+          <Spinner size="md" label="Inicializando sua central de energia" />
+        </VStack>
+      </Center>
+    );
+  }
+
+  const totalWattsNow = currentTotalWatts(samples);
+
   return (
     <AppShell
+      banner={
+        settings.simulatorEnabled ? (
+          <Banner
+            status="success"
+            container="section"
+            isDismissable
+            dismissLabel="Fechar aviso"
+            title={`Telemetria ao vivo — ${fmtWatts(totalWattsNow)} em ${onlineCount} de ${devices.length} equipamentos`}
+            description={`Tarifa ${fmtBrl(settings.tariffBrlPerKwh)}/kWh · atualização a cada ${settings.simulatorIntervalSec}s · dados simulados marcados como SIMULADO`}
+          />
+        ) : undefined
+      }
       sideNav={
         <SideNav
           header={
             <SideNavHeading
               superheading="DARK ENERGY INTELLIGENCE"
               heading="ENERGYHUB"
-              icon={<Icon icon={BoltIcon} size="md" color="accent" />}
+              icon={<NavIcon icon={<Icon icon={BoltIcon} size="md" />} />}
               headingHref="/"
             />
           }

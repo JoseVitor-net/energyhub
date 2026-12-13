@@ -7,9 +7,10 @@ import {Button} from '@astryxdesign/core/Button';
 import {Skeleton} from '@astryxdesign/core/Skeleton';
 import {Text} from '@astryxdesign/core/Text';
 import {useEnergyStore} from '../lib/store';
-import {currentTotalWatts, deviceSamples, latestByDevice} from '../lib/energy';
-import {fmtNumber, fmtTime, fmtWatts} from '../lib/format';
-import {AnimatedNumber} from '../components/charts';
+import {addDays, bucketize, currentTotalWatts, deviceSamples, latestByDevice, startOfDay} from '../lib/energy';
+import {fmtHourLabel, fmtNumber, fmtTime, fmtWatts} from '../lib/format';
+import {AnimatedNumber, Sparkline} from '../components/charts';
+import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {DeviceStatus, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
 
 export default function MonitoringPage() {
@@ -35,19 +36,56 @@ export default function MonitoringPage() {
         }
       />
 
-      <Card>
-        <VStack gap={2}>
-          <Heading level={4} accessibilityLevel={3}>
-            Potência total da residência
-          </Heading>
-          <Heading level={1}>
-            <AnimatedNumber value={total} format={fmtWatts} />
-          </Heading>
-          <Text type="supporting" color="secondary">
-            Soma da última medição de cada equipamento monitorado.
-          </Text>
-        </VStack>
-      </Card>
+      <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
+        <Card elevation="med">
+          <VStack gap={2}>
+            <Heading level={4} accessibilityLevel={3}>
+              Potência total da residência
+            </Heading>
+            <Heading level={1}>
+              <AnimatedNumber value={total} format={fmtWatts} />
+            </Heading>
+            <Text type="supporting" color="secondary">
+              Soma da última medição de cada equipamento monitorado.
+            </Text>
+          </VStack>
+        </Card>
+        <Card elevation="low">
+          <VStack gap={3}>
+            <Heading level={4} accessibilityLevel={3}>
+              Demanda atual
+            </Heading>
+            <Heading level={2} accessibilityLevel={4}>
+              {Math.round((total / 10000) * 100)}%
+            </Heading>
+            <ProgressBar value={total} max={10000} label="Demanda atual em watts" />
+            <Text type="supporting" color="secondary">
+              de 10.000 W de referência · chuveiro e ar-condicionado lideram o pico
+            </Text>
+          </VStack>
+        </Card>
+        <Card elevation="low">
+          <VStack gap={3}>
+            <Heading level={4} accessibilityLevel={3}>
+              Rede de equipamentos
+            </Heading>
+            <VStack gap={1}>
+              <Text type="body">
+                {devices.filter(d => d.connectionStatus === 'online').length} online ·{' '}
+                {devices.filter(d => d.connectionStatus === 'offline').length} offline
+              </Text>
+              <Text type="supporting" color="secondary">
+                {settings.simulatorEnabled
+                  ? `Simulador gerando amostras a cada ${settings.simulatorIntervalSec}s`
+                  : 'Simulador desligado — aguardando integrações reais'}
+              </Text>
+              <Text type="supporting" color="secondary">
+                Pico do dia costuma vir do chuveiro (manhã) e do ar-condicionado (tarde).
+              </Text>
+            </VStack>
+          </VStack>
+        </Card>
+      </Grid>
 
       {devices.length === 0 ? (
         <Skeleton height={120} />
@@ -56,6 +94,10 @@ export default function MonitoringPage() {
           {devices.map(device => {
             const devSamples = deviceSamples(samples, device.id);
             const last = latest.get(device.id);
+            const dayStart = startOfDay(new Date());
+            const spark = bucketize(devSamples, dayStart, addDays(dayStart, 1), 3_600_000, fmtHourLabel)
+              .filter(b => new Date(b.start) <= new Date())
+              .map(b => Math.round(b.avgWatts));
             return (
               <Card key={device.id}>
                 <VStack gap={3}>
@@ -74,6 +116,7 @@ export default function MonitoringPage() {
                   <Heading level={2} accessibilityLevel={4}>
                     {last ? <AnimatedNumber value={last.watts} format={fmtWatts} /> : '—'}
                   </Heading>
+                  {spark.length > 1 ? <Sparkline data={spark} /> : null}
                   <Text type="supporting" color="secondary">
                     {last
                       ? `${last.voltageV != null ? `${fmtNumber(last.voltageV, 0)} V` : '—'} · ${
