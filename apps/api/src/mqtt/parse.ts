@@ -92,11 +92,39 @@ function parseEsphome(
   return { kind: 'esphome-metric', externalId: match[1], metric, value };
 }
 
+/**
+ * Shelly Gen2/Gen3 RPC status: <deviceId>/status/switch:0
+ * {"id":0,"apower":87.5,"voltage":231,"current":0.4,"aenergy":{"total":12345.6,...}}
+ * aenergy.total is in Wh -> cumulative kWh.
+ */
+function parseShellyGen2(topic: string, text: string, now: Date): ParsedSample | null {
+  const match = /^([^/]+)\/status\/(?:switch|light):\d+$/.exec(topic);
+  if (!match) return null;
+  const obj = parseJson(text);
+  if (!obj) return null;
+  const watts = finite(obj.apower);
+  if (watts == null) return null;
+  const aenergy = obj.aenergy as Record<string, unknown> | undefined;
+  const totalWh = aenergy ? finite(aenergy.total) : null;
+  return {
+    externalId: match[1],
+    timestamp: now,
+    watts,
+    voltageV: finite(obj.voltage) ?? undefined,
+    currentA: finite(obj.current) ?? undefined,
+    cumulativeKwh: totalWh != null ? totalWh / 1000 : undefined,
+    source: DeviceSource.MQTT,
+  };
+}
+
 export function parseMqttMessage(topic: string, text: string, now = new Date()): ParsedMessage {
   const esphome = parseEsphome(topic, text);
   if (esphome) return esphome;
   const sample =
-    parseGeneric(topic, text, now) ?? parseTasmota(topic, text, now) ?? parseShelly(topic, text, now);
+    parseGeneric(topic, text, now) ??
+    parseTasmota(topic, text, now) ??
+    parseShelly(topic, text, now) ??
+    parseShellyGen2(topic, text, now);
   return sample ? { kind: 'sample', sample } : null;
 }
 
@@ -105,4 +133,6 @@ export const MQTT_TOPICS = [
   'tele/+/SENSOR',
   'shellies/+/relay/+/power',
   'esphome/+/+/state',
+  '+/status/switch:0',
+  '+/status/switch:1',
 ];

@@ -29,6 +29,10 @@ watts ≈ baseWatts
 - Ajuste no `agent.config.json`: `cpuTdpW` (ex.: 15W laptop Intel U-series, 35W laptop H-series, 65W desktop Ryzen, 125W Intel desktop), `baseWatts` (placa-mãe/RAM/SSD/fans: ~5–15W laptop, ~40W desktop), `gpuTdpW` (só se não houver nvidia-smi), `monitorCount`/`monitorWattsEach`.
 - Para precisão de laboratório: meça o PC numa tomada inteligente por 1h e calibre `baseWatts` pela diferença.
 
+### Sensores reais via LibreHardwareMonitor (quando presente)
+
+Se o [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases) estiver rodando nesta máquina (como Administrador na primeira vez para carregar o driver de sensores), o agente lê o namespace WMI `root\LibreHardwareMonitor` e usa a **potência do pacote da CPU real** (Intel RAPL / AMD SMU) no lugar da estimativa por TDP — o log mostra `[LHM (real parcial)]` / `[rede (LHM + carga real)]`. O restante (placa-mãe, periféricos, monitores) continua modelado por `baseWatts`/`monitorWattsEach`, e a GPU dedicada real (nvidia-smi) soma quando presente. Sem o LHM, o agente sonda uma vez, cacheia a ausência e segue na estimativa. Rode `node agent.mjs --dry-run` para ver `lhm.powerSensors` detectados.
+
 ### Dois tipos de agente: notebook × desktop (`deviceType`)
 
 A lógica de envio depende de **onde a energia é consumida**:

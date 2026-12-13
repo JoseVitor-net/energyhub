@@ -41,6 +41,21 @@ describe('parseMqttMessage', () => {
     }
   });
 
+  it('shelly gen2 RPC status', () => {
+    const r = parseMqttMessage(
+      'shellyplug-s-abcdef/status/switch:0',
+      '{"id":0,"apower":87.5,"voltage":231,"current":0.4,"aenergy":{"total":12345.6}}',
+      now,
+    );
+    expect(r?.kind).toBe('sample');
+    if (r?.kind === 'sample') {
+      expect(r.sample.externalId).toBe('shellyplug-s-abcdef');
+      expect(r.sample.watts).toBe(87.5);
+      expect(r.sample.voltageV).toBe(231);
+      expect(r.sample.cumulativeKwh).toBeCloseTo(12.3456, 6);
+    }
+  });
+
   it('esphome metric topics', () => {
     const r = parseMqttMessage('esphome/pc-quarto/power/state', '210', now);
     expect(r).toEqual({

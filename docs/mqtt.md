@@ -26,11 +26,15 @@ TelePeriod 10
 
 Payload esperado (o próprio do Tasmota): `{"Time":"...","ENERGY":{"Power":123,"Voltage":221,"Current":0.56,"Total":42.7}}` — `Power` vira watts, `Total` vira kWh acumulado.
 
-## 3. Shelly (Gen1)
+## 3. Shelly (Gen1 e Gen2/Gen3)
 
-Ative **Outbound MQTT** no app Shelly (Settings → Device settings → Internet & security → Outbound MQTT) apontando para o broker (`mqtt://<host>:1883`). Com o prefixo padrão, o consumo sai em:
+Ative **Outbound MQTT** no app Shelly (Settings → Device settings → Internet & security → Outbound MQTT) apontando para o broker (`mqtt://<host>:1883`). Com o prefixo padrão:
 
-`shellies/<deviceId>/relay/0/power` → payload numérico em watts (ex.: `87.5`). O `<deviceId>` é o identificador do aparelho (ex.: `shellyplug-s-123456`).
+- **Gen1:** `shellies/<deviceId>/relay/0/power` → payload numérico em watts (ex.: `87.5`). O `<deviceId>` é o identificador do aparelho (ex.: `shellyplug-s-123456`).
+- **Gen2/Gen3:** notificações RPC em `<deviceId>/status/switch:0` (um por canal) com JSON:
+  `{"id":0,"apower":87.5,"voltage":231,"current":0.4,"aenergy":{"total":12345.6}}` — `apower` vira watts, `aenergy.total` (Wh) vira kWh acumulado. O `<deviceId>` é o prefixo MQTT do aparelho (ex.: `shellyplug-s-abcdef123456`).
+
+Cadastre o equipamento no painel com o **Identificador** igual a esse deviceId/prefixo.
 
 ## 4. ESPHome
 

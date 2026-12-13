@@ -216,6 +216,35 @@ async function collectBattery() {
 }
 
 /**
+ * Real hardware sensors via LibreHardwareMonitor's WMI namespace
+ * (root\LibreHardwareMonitor). Requires LHM running (admin first run for
+ * the sensor driver). Probes once per process: if the namespace is absent
+ * we never ask again. Returns CPU package power (Intel RAPL / AMD SMU —
+ * real silicon power) when exposed; whole-system AC watts still need the
+ * remainder (fans/PSU losses/displays) estimated via baseWatts/monitors.
+ */
+async function collectLhmSensors(state) {
+  if (state.lhmAvailable === false) return null;
+  const ps =
+    'Get-CimInstance -Namespace root\\LibreHardwareMonitor -ClassName Sensor | ' +
+    'Select-Object Name,SensorType,Value | ConvertTo-Json -Compress -Depth 2';
+  const { stdout } = await execFileAsync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', ps],
+    { timeout: 12000, windowsHide: true },
+  );
+  state.lhmAvailable = true;
+  const parsed = JSON.parse(stdout.trim());
+  const rows = (Array.isArray(parsed) ? parsed : [parsed])
+    .map((r) => ({ name: String(r.Name ?? ''), type: String(r.SensorType ?? ''), value: Number(r.Value) }))
+    .filter((s) => Number.isFinite(s.value));
+  const powerSensors = rows.filter((s) => /power/i.test(s.type));
+  const cpuPackage =
+    powerSensors.find((s) => /cpu package|cpu core|package/i.test(s.name)) ?? null;
+  return { cpuPackageW: cpuPackage?.value ?? null, powerSensors };
+}
+
+/**
  * Signed battery slope from capacity history (needs a >=45s-old sample):
  * positive = discharging watts, negative = charging watts (absolute returned
  * by callers). Null when the window is too short/noisy.
@@ -447,6 +476,7 @@ async function tick(config, state) {
     let watts = estimatedWatts;
     let wattsSource = isNotebook(config) ? 'rede (estimado)' : 'estimado';
     let battery = null;
+    let chargeW = 0;
 
     if (isNotebook(config)) {
       // NOTEBOOK LOGIC: home (AC) energy is only consumed with the charger
@@ -472,16 +502,33 @@ async function tick(config, state) {
         }
         state.onBattery = false;
 
-        // On AC: system draw (estimate) + real charging power flowing into
-        // the battery (capacity slope), when actually charging.
+        // On AC while charging: real power flowing into the battery
+        // (capacity slope) is added below, on top of the system draw.
         const slope = batterySlopeWatts(state.batteryHistory, nowMs);
-        if (slope != null && slope < 0) {
-          watts = Math.round((estimatedWatts + Math.abs(slope)) * 10) / 10;
-          wattsSource = 'rede (estimado + carga real)';
-        }
+        if (slope != null && slope < 0) chargeW = Math.abs(slope);
       }
     }
-    // DESKTOP LOGIC: no battery — always plugged, always sends (estimate).
+    // DESKTOP LOGIC: no battery — always plugged, always sends.
+    // Real silicon power (LibreHardwareMonitor) beats the TDP estimate
+    // whenever the sensor is exposed; remainder stays modeled.
+    const lhm = await collectLhmSensors(state).catch(() => null);
+    if (lhm?.cpuPackageW != null) {
+      watts =
+        Math.round(
+          (lhm.cpuPackageW +
+            (gpu?.powerW ?? 0) +
+            Number(config.baseWatts ?? 15) +
+            Number(config.monitorCount ?? 1) * Number(config.monitorWattsEach ?? 18)) *
+            10,
+        ) / 10;
+      wattsSource = isNotebook(config) ? 'rede (LHM real parcial)' : 'LHM (real parcial)';
+    }
+    if (chargeW > 0) {
+      watts = Math.round((watts + chargeW) * 10) / 10;
+      wattsSource = wattsSource.includes('LHM')
+        ? 'rede (LHM + carga real)'
+        : 'rede (estimado + carga real)';
+    }
 
     const sample = {
       deviceId: config.deviceId,
@@ -523,8 +570,10 @@ async function main() {
     const battery = isNotebook(config ?? {})
       ? await collectBattery().catch(() => null)
       : null;
+    const lhmState = {};
+    const lhm = await collectLhmSensors(lhmState).catch(() => null);
     const wouldSend = !(isNotebook(config ?? {}) && battery && !battery.powerOnline);
-    console.log(JSON.stringify({ ...m, battery, deviceType: config?.deviceType ?? 'desktop', wouldSendToPanel: wouldSend }, null, 2));
+    console.log(JSON.stringify({ ...m, battery, lhm, deviceType: config?.deviceType ?? 'desktop', wouldSendToPanel: wouldSend }, null, 2));
     return;
   }
 
