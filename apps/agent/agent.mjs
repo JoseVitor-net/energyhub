@@ -413,7 +413,7 @@ async function setup(args) {
   const config = {
     apiUrl: args.apiUrl || existing.apiUrl || 'http://localhost:3001',
     email: args.email || existing.email || (await prompt('E-mail da conta EnergyHub', 'agent@energyhub.local')),
-    password: args.password || existing.password || (await prompt('Senha', 'TroqueEstaSenha')),
+    password: args.password || existing.password || (await prompt('Senha (obrigatoria)')),
     userName: args.name || existing.userName || 'Agente Windows',
     deviceName: args.device || existing.deviceName || os.hostname(),
     externalId: args.externalId || existing.externalId || defaultExternalId(),
