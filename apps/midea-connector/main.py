@@ -1,0 +1,320 @@
+#!/usr/bin/env python3
+"""
+EnergyHub Midea connector (local LAN protocol via msmart-ng).
+
+Polls a Midea Wi-Fi split AC (tested model family: Ai Volution 42EFVCB
+12.000 BTU) over the LAN protocol (TCP/6444, V3 auth) and publishes
+normalized telemetry to the EnergyHub MQTT broker:
+
+  energyhub/<EXTERNAL_ID>/telemetry  {"watts":..., "cumulativeKwh":...}
+  energyhub/<EXTERNAL_ID>/state      retained JSON (on/mode/temps/fan)
+
+Watts: uses the device's real-time power usage when the model reports it;
+otherwise estimates from compressor frequency / operating mode (standby
+4W when off, per the manufacturer's spec). For laboratory-accurate AC
+consumption, put the unit behind a metering smart plug (Shelly Gen2
+support already exists in the API) — see docs/midea.md.
+
+Credentials (MSmartHome account) are ONLY read from the local environment
+or a gitignored .env.midea / state file on this machine — never committed.
+
+Modes:
+  python main.py --discover   List Midea devices on the LAN (UDP broadcast)
+  python main.py --pair       Cloud-login, fetch token/key, connect+save state
+  python main.py              Poll loop publishing to MQTT (default)
+"""
+import asyncio
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def load_dotenv_files():
+    for candidate in (HERE / ".env.midea", HERE / ".env", Path.cwd() / ".env.midea"):
+        if not candidate.exists():
+            continue
+        for line in candidate.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def env(name, default=""):
+    return os.environ.get(name, default) or default
+
+
+def log(message):
+    print(f"[{time.strftime('%Y-%m-%dT%H:%M:%S')}] {message}", flush=True)
+
+
+def state_path():
+    return Path(env("MIDEA_STATE_FILE", str(HERE / "midea-state.json")))
+
+
+def load_state():
+    path = state_path()
+    if path.exists():
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def save_state(data):
+    path = state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    log(f"estado salvo em {path}")
+
+
+# ---------------------------------------------------------------- discovery
+
+async def run_discover():
+    from msmart.discover import Discover
+
+    target = env("DISCOVER_TARGET", "255.255.255.255")
+    account = env("MIDEA_ACCOUNT") or None
+    password = env("MIDEA_PASSWORD") or None
+    region = env("MIDEA_CLOUD_REGION", "US")
+    devices = await Discover.discover(
+        target=target,
+        timeout=10,
+        discovery_packets=5,
+        auto_connect=False,
+        account=account,
+        password=password,
+        region=region,
+    )
+    found = []
+    for d in devices:
+        info = {
+            "ip": d.ip,
+            "id": d.id,
+            "type": int(d.type) if d.type is not None else None,
+            "name": d.name,
+            "sn": d.sn,
+            "version": d.version,
+        }
+        found.append(info)
+        print(json.dumps(info))
+    print(f"total: {len(found)} dispositivo(s)")
+    return found
+
+
+# ------------------------------------------------------------------- pairing
+
+async def pair_and_connect():
+    """Discover+authenticate via cloud credentials; persist token/key."""
+    from msmart.discover import Discover
+
+    ip = env("MIDEA_IP")
+    account = env("MIDEA_ACCOUNT")
+    password = env("MIDEA_PASSWORD")
+    region = env("MIDEA_CLOUD_REGION", "US")
+    if not ip:
+        found = await run_discover()
+        if not found:
+            raise SystemExit("Nenhum dispositivo Midea encontrado na LAN (modo --pair precisa de MIDEA_IP).")
+        ip = found[0]["ip"]
+    if not account or not password:
+        raise SystemExit(
+            "Para parear (V3) defina MIDEA_ACCOUNT e MIDEA_PASSWORD "
+            "(conta do app SmartHome) no ambiente/arquivo .env.midea local."
+        )
+    log(f"pareando via nuvem SmartHome (regiao {region}) com {ip}...")
+    device = await Discover.discover_single(
+        ip, account=account, password=password, region=region
+    )
+    if device is None:
+        raise SystemExit("discover_single nao retornou dispositivo (IP/rede errados?).")
+    token = getattr(device, "token", None)
+    key = getattr(device, "key", None)
+    # token/key podem vir como bytes ou str hex conforme a versao da lib
+    def to_hex(value):
+        if value is None:
+            return None
+        if isinstance(value, (bytes, bytearray)):
+            return value.hex()
+        return str(value)
+
+    save_state(
+        {
+            "ip": device.ip,
+            "device_id": device.id,
+            "token": to_hex(token),
+            "key": to_hex(key),
+        }
+    )
+    await device.get_capabilities()
+    await device.refresh()
+    summary = summarize(device)
+    log(f"pareado e conectado: {json.dumps(summary, default=str)}")
+    return device
+
+
+# ------------------------------------------------------------------ polling
+
+def summarize(device):
+    def g(name, *fallbacks):
+        for attr in (name, *fallbacks):
+            if hasattr(device, attr):
+                value = getattr(device, attr)
+                return value() if callable(value) else value
+        return None
+
+    return {
+        "power": g("power_state", "power"),
+        "mode": str(g("operational_mode", "mode")),
+        "indoor_temperature": g("indoor_temperature"),
+        "outdoor_temperature": g("outdoor_temperature"),
+        "target_temperature": g("target_temperature", "setpoint_temperature"),
+        "fan_speed": str(g("fan_speed")),
+        "compressor_frequency": g("compressor_frequency"),
+        "target_humidity": g("target_humidity"),
+        "indoor_humidity": g("indoor_humidity"),
+        "error_code": g("error_code"),
+        "real_time_power_usage": g("real_time_power_usage"),
+        "total_energy_usage": g("total_energy_usage"),
+    }
+
+
+def estimate_watts(state):
+    """Fallback estimate (documented): standby 4W off; compressor model on."""
+    if not state.get("power"):
+        return 4.0  # Modo Espera oficial do modelo (ficha tecnica)
+    freq = state.get("compressor_frequency")
+    if isinstance(freq, (int, float)) and freq > 0:
+        return round(min(1350.0, 120.0 + freq * 11.0), 1)
+    mode = str(state.get("mode") or "").lower()
+    if "fan" in mode:
+        return 60.0
+    return 800.0
+
+
+async def connect_device():
+    ip = env("MIDEA_IP")
+    device_id = env("MIDEA_DEVICE_ID")
+    token = env("MIDEA_TOKEN")
+    key = env("MIDEA_KEY")
+    state = load_state()
+    ip = ip or state.get("ip", "")
+    device_id = device_id or str(state.get("device_id", ""))
+    token = token or state.get("token", "")
+    key = key or state.get("key", "")
+
+    if token and key and ip and device_id:
+        from msmart.device import AirConditioner
+
+        device = AirConditioner(ip=ip, device_id=int(device_id), port=6444)
+        log(f"conectando {ip} (id {device_id}) com token/key salvos...")
+        await device.authenticate(token, key)
+        return device
+
+    if env("MIDEA_ACCOUNT") and env("MIDEA_PASSWORD"):
+        return await pair_and_connect()
+
+    raise SystemExit(
+        "Sem credenciais: defina MIDEA_IP+MIDEA_DEVICE_ID+MIDEA_TOKEN+MIDEA_KEY, "
+        "ou MIDEA_ACCOUNT+MIDEA_PASSWORD (e rode --pair uma vez), ou rode --discover."
+    )
+
+
+async def run_poll_loop():
+    import paho.mqtt.publish as publish  # noqa: F401  (checked at import time below)
+
+    broker = env("MQTT_URL", "mqtt://localhost:1883")
+    host = broker.replace("mqtt://", "").replace("mqtts://", "").split(":")[0].split("/")[0]
+    port = 1883
+    if ":" in broker.split("//")[-1]:
+        try:
+            port = int(broker.split("//")[-1].split(":")[1].split("/")[0])
+        except Exception:
+            port = 1883
+    external_id = env("EXTERNAL_ID", "AC-MIDEA-01")
+    interval = max(5, int(env("POLL_INTERVAL_SEC", "15")))
+    energy_every = 6  # total-energy request is heavier; every ~6th poll
+    tick = 0
+
+    import paho.mqtt.client as mqtt
+
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="energyhub-midea")
+    client.connect(host, port, keepalive=60)
+    client.loop_start()
+    log(f"MQTT conectado em {broker} — publicando em energyhub/{external_id}/telemetry")
+
+    device = await connect_device()
+    try:
+        await device.get_capabilities()
+    except Exception as exc:  # capabilities are best-effort
+        log(f"capabilities indisponiveis: {exc}")
+
+    while True:
+        tick += 1
+        try:
+            await device.refresh()
+            state = summarize(device)
+
+            watts = state.get("real_time_power_usage")
+            source = "real"
+            if not isinstance(watts, (int, float)) or watts is None:
+                try:
+                    watts = await device.get_real_time_power_usage()
+                    source = "real" if watts is not None else "estimado"
+                except Exception:
+                    watts = None
+                    source = "estimado"
+            if watts is None:
+                watts = estimate_watts(state)
+                source = "estimado"
+
+            payload = {"watts": round(float(watts), 1), "timestamp": time.strftime("%Y-%m-%dT%H:%M:%Sz", time.gmtime())}
+            if tick % energy_every == 0:
+                try:
+                    total = await device.get_total_energy_usage()
+                    if isinstance(total, (int, float)):
+                        payload["cumulativeKwh"] = total
+                except Exception:
+                    pass
+            elif isinstance(state.get("total_energy_usage"), (int, float)):
+                payload["cumulativeKwh"] = state["total_energy_usage"]
+
+            client.publish(f"energyhub/{external_id}/telemetry", json.dumps(payload))
+            client.publish(
+                f"energyhub/{external_id}/state",
+                json.dumps(state, default=str),
+                retain=True,
+            )
+            log(f"ok {payload['watts']}W [{source}] power={state.get('power')} modo={state.get('mode')} indoor={state.get('indoor_temperature')}C alvo={state.get('target_temperature')}C freq={state.get('compressor_frequency')}")
+        except Exception as exc:
+            log(f"poll falhou ({exc}) — reconectando em {interval}s")
+            try:
+                device = await connect_device()
+                await device.get_capabilities()
+            except Exception as exc2:
+                log(f"reconexao falhou: {exc2}")
+        await asyncio.sleep(interval)
+
+
+async def main():
+    load_dotenv_files()
+    args = sys.argv[1:]
+    if "--discover" in args:
+        await run_discover()
+    elif "--pair" in args:
+        await pair_and_connect()
+    else:
+        await run_poll_loop()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        log("encerrado pelo usuário")

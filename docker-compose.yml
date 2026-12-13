@@ -53,6 +53,27 @@ services:
     depends_on:
       - api
 
+  midea-connector:
+    build:
+      context: ./apps/midea-connector
+      dockerfile: Dockerfile
+    profiles: ["midea"]
+    environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      MIDEA_IP: ${MIDEA_IP:-}
+      MIDEA_DEVICE_ID: ${MIDEA_DEVICE_ID:-}
+      MIDEA_TOKEN: ${MIDEA_TOKEN:-}
+      MIDEA_KEY: ${MIDEA_KEY:-}
+      MIDEA_ACCOUNT: ${MIDEA_ACCOUNT:-}
+      MIDEA_PASSWORD: ${MIDEA_PASSWORD:-}
+      MIDEA_CLOUD_REGION: ${MIDEA_CLOUD_REGION:-US}
+      EXTERNAL_ID: ${MIDEA_EXTERNAL_ID:-AC-MIDEA-01}
+      MIDEA_STATE_FILE: /app/state/midea-state.json
+    volumes:
+      - ./apps/midea-connector/state:/app/state
+    depends_on:
+      - mosquitto
+
 volumes:
   pgdata:
   mosquitto-data:

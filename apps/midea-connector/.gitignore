@@ -1,0 +1,6 @@
+.env
+.env.midea
+midea-state.json
+state/
+__pycache__/
+.venv/
