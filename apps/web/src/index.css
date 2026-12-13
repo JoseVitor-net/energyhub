@@ -82,9 +82,11 @@ body {
   animation: eh-enter 0.45s var(--ease-entrance) both;
 }
 
-/* Staggered lift for the direct blocks of a page. */
+/* Staggered lift for the direct blocks of a page. `backwards` keeps the
+   pre-animation state during the delay but releases `transform` afterwards,
+   so card hover lift still works once the entrance finishes. */
 .eh-enter > * {
-  animation: eh-rise 0.5s var(--ease-entrance) both;
+  animation: eh-rise 0.5s var(--ease-entrance) backwards;
 }
 
 .eh-enter > *:nth-child(1) { animation-delay: 0.02s; }
