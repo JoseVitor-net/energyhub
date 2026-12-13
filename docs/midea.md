@@ -35,7 +35,7 @@ docker compose --profile midea up -d midea-connector
 
 Com o conector rodando (`docker compose --profile midea up -d midea-connector`, mesmo sem estar pareado), abra **Equipamentos → Novo equipamento**, categoria **Climatização**, e use o card **“Vincular conta SmartHome (Midea)”**: informe e-mail/senha da conta SmartHome (região Américas, IP do aparelho opcional) e clique **Conectar e parear**. O painel chama `POST /integrations/midea/pair` (JWT), a API repassa via MQTT local ao conector, que faz login na nuvem, busca token/key, **salva só token/key** no estado local e devolve o resultado à tela — a senha não fica salva em nenhum dos dois lados.
 
-Conta criada com **Google** no app SmartHome: a API de nuvem da Midea só aceita e-mail+senha (o login Google é interno do app). Defina uma senha para o mesmo e-mail dentro do SmartHome (perfil → segurança da conta / “esqueci a senha” usando o e-mail) e pareie com e-mail+essa senha.
+Conta criada com **Google** no app SmartHome: a API de nuvem da Midea só aceita e-mail+senha (o login Google é interno do app) — sem senha definida o login responde `3102 this account does not exist`. Defina uma senha para o mesmo e‑mail dentro do SmartHome (perfil → segurança da conta / “esqueci a senha” usando o e‑mail) e pareie com e-mail+essa senha. A região **Automático** (padrão no painel) tenta US → DE → KR, porque contas ficam vinculadas à região de criação.
 
 ## Cadastre o equipamento no painel
 

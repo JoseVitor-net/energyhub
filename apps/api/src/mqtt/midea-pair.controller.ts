@@ -12,7 +12,7 @@ export class MideaPairDto {
   password!: string;
 
   @IsOptional()
-  @IsIn(['US', 'DE', 'KR'])
+  @IsIn(['US', 'DE', 'KR', 'AUTO'])
   region?: string;
 
   @IsOptional()

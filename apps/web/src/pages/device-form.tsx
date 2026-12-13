@@ -31,7 +31,7 @@ export default function DeviceFormPage() {
   const [subtype, setSubtype] = useState(existing?.subtype ?? 'notebook');
   const [pairEmail, setPairEmail] = useState('');
   const [pairPassword, setPairPassword] = useState('');
-  const [pairRegion, setPairRegion] = useState('US');
+  const [pairRegion, setPairRegion] = useState('AUTO');
   const [pairIp, setPairIp] = useState('');
   const [pairBusy, setPairBusy] = useState(false);
   const [pairResult, setPairResult] = useState<{ok: boolean; text: string} | null>(null);
@@ -268,12 +268,13 @@ export default function DeviceFormPage() {
                   <Selector
                     label="Região da conta"
                     options={[
+                      {value: 'AUTO', label: 'Automático (testa US → DE → KR)'},
                       {value: 'US', label: 'Américas (US)'},
                       {value: 'DE', label: 'Europa (DE)'},
                       {value: 'KR', label: 'Ásia (KR)'},
                     ]}
                     value={pairRegion}
-                    onChange={v => setPairRegion(v ?? 'US')}
+                    onChange={v => setPairRegion(v ?? 'AUTO')}
                     width="100%"
                   />
                   <TextInput

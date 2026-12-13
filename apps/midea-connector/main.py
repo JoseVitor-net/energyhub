@@ -226,6 +226,23 @@ async def connect_device():
     )
 
 
+async def pair_with_regions(account, password, region, ip):
+    """Try cloud regions in order (AUTO = US, DE, KR) until login works."""
+    regions = ["US", "DE", "KR"] if (region or "AUTO") == "AUTO" else [region]
+    last_error = None
+    for r in regions:
+        try:
+            return await pair_and_connect(account, password, r, ip)
+        except Exception as exc:  # noqa: BLE001 - try next region
+            last_error = exc
+            log(f"regiao {r}: {exc}")
+    raise RuntimeError(
+        f"Login SmartHome falhou em todas as regioes ({', '.join(regions)}): {last_error}. "
+        "Se a conta foi criada com Google, defina uma senha para o mesmo e-mail "
+        "dentro do app SmartHome (conta > seguranca / esqueci a senha) e tente de novo."
+    )
+
+
 async def run_poll_loop():
     import paho.mqtt.publish as publish  # noqa: F401  (checked at import time below)
 
@@ -256,11 +273,11 @@ async def run_poll_loop():
         request_id = str(payload.get("requestId") or "")
         result_topic = f"energyhub/midea/pair-result/{request_id}"
         try:
-            paired = await pair_and_connect(
-                account_override=payload.get("email") or None,
-                password_override=payload.get("password") or None,
-                region_override=payload.get("region") or None,
-                ip_override=payload.get("ip") or None,
+            paired = await pair_with_regions(
+                payload.get("email") or None,
+                payload.get("password") or None,
+                payload.get("region") or None,
+                payload.get("ip") or None,
             )
             nonlocal_device[0] = paired
             client.publish(
