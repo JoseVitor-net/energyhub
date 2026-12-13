@@ -31,48 +31,173 @@ export interface ApiUser {
   id: string;
   email: string;
   name: string | null;
+  role: 'admin' | 'editor' | 'viewer';
+}
+
+export const TOKEN_KEY = 'energyhub.accessToken';
+export const USER_KEY = 'energyhub.user';
+
+export class ApiRequestError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = status;
+  }
+}
+
+async function messageFrom(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as {message?: string | string[]};
+    if (Array.isArray(body.message)) return body.message.join(' ');
+    if (typeof body.message === 'string') return body.message;
+  } catch {
+    // non-JSON error body
+  }
+  return fallback;
+}
+
+async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  token?: string | null,
+  ms = 5000,
+): Promise<T> {
+  const res = await fetchWithTimeout(path, ms, {
+    ...init,
+    headers: {
+      ...(init.body ? {'Content-Type': 'application/json'} : {}),
+      ...(token ? {Authorization: `Bearer ${token}`} : {}),
+      ...(init.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    throw new ApiRequestError(
+      await messageFrom(res, `Falha na requisição (${res.status}).`),
+      res.status,
+    );
+  }
+  return (await res.json()) as T;
+}
+
+export type AuthResult =
+  | {ok: true; user: ApiUser; accessToken: string}
+  | {ok: false; message: string};
+
+export interface AuthStatus {
+  hasUsers: boolean;
+  selfRegistration: boolean;
+}
+
+export async function apiAuthStatus(): Promise<AuthStatus | null> {
+  try {
+    return await apiFetch<AuthStatus>('/auth/status', {}, null, 3000);
+  } catch {
+    return null;
+  }
 }
 
 export async function apiRegister(
   email: string,
   password: string,
-): Promise<{user: ApiUser; accessToken: string} | null> {
+  name?: string,
+): Promise<AuthResult> {
   try {
-    const res = await fetchWithTimeout(
+    const data = await apiFetch<{user: ApiUser; accessToken: string}>(
       '/auth/register',
-      4000,
-      {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({email, password}),
-      },
+      {method: 'POST', body: JSON.stringify({email, password, name})},
+      null,
+      5000,
     );
-    if (!res.ok) return null;
-    return (await res.json()) as {user: ApiUser; accessToken: string};
-  } catch {
-    return null;
+    return {ok: true, ...data};
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof ApiRequestError
+          ? error.message
+          : 'Servidor indisponível. Verifique se a API está no ar.',
+    };
   }
 }
 
 export async function apiLogin(
   email: string,
   password: string,
-): Promise<{user: ApiUser; accessToken: string} | null> {
+): Promise<AuthResult> {
   try {
-    const res = await fetchWithTimeout(
+    const data = await apiFetch<{user: ApiUser; accessToken: string}>(
       '/auth/login',
-      4000,
-      {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({email, password}),
-      },
+      {method: 'POST', body: JSON.stringify({email, password})},
+      null,
+      5000,
     );
-    if (!res.ok) return null;
-    return (await res.json()) as {user: ApiUser; accessToken: string};
+    return {ok: true, ...data};
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof ApiRequestError && error.status === 401
+          ? 'E-mail ou senha inválidos.'
+          : error instanceof ApiRequestError
+            ? error.message
+            : 'Servidor indisponível. Verifique se a API está no ar.',
+    };
+  }
+}
+
+export async function apiMe(token: string): Promise<ApiUser | null> {
+  try {
+    return await apiFetch<ApiUser>('/auth/me', {}, token, 4000);
   } catch {
     return null;
   }
+}
+
+export async function apiChangePassword(
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  await apiFetch('/auth/me/password', {
+    method: 'PATCH',
+    body: JSON.stringify({currentPassword, newPassword}),
+  }, token);
+}
+
+export interface ApiManagedUser extends ApiUser {
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchUsers(token: string): Promise<ApiManagedUser[]> {
+  return apiFetch<ApiManagedUser[]>('/users', {}, token);
+}
+
+export async function createUser(
+  token: string,
+  input: {email: string; password: string; name?: string; role: string},
+): Promise<ApiManagedUser> {
+  return apiFetch<ApiManagedUser>('/users', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  }, token);
+}
+
+export async function updateUser(
+  token: string,
+  id: string,
+  patch: {name?: string; role?: string; password?: string},
+): Promise<ApiManagedUser> {
+  return apiFetch<ApiManagedUser>(`/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  }, token);
+}
+
+export async function deleteUser(token: string, id: string): Promise<void> {
+  await apiFetch(`/users/${encodeURIComponent(id)}`, {method: 'DELETE'}, token);
 }
 
 export interface ApiTelemetryPayload {
@@ -164,8 +289,14 @@ export async function pairMidea(
 export async function subscribeApiTelemetry(
   onSample: (sample: ApiTelemetryPayload) => void,
 ): Promise<() => void> {
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (!token) return () => {};
   const {io} = await import('socket.io-client');
-  const socket = io(API_URL, {transports: ['websocket', 'polling'], reconnectionAttempts: 3});
+  const socket = io(API_URL, {
+    transports: ['websocket', 'polling'],
+    auth: {token},
+    reconnectionAttempts: 3,
+  });
   socket.on('telemetry', (payload: ApiTelemetryPayload) => onSample(payload));
   return () => {
     socket.disconnect();

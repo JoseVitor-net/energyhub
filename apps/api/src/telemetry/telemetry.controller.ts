@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { TelemetryService } from './telemetry.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
+import { RolesGuard } from '../auth/roles.guard.js';
+import { Roles } from '../auth/roles.decorator.js';
 import { IngestTelemetryDto } from './dto/ingest.dto.js';
 
 @Controller('telemetry')
@@ -8,7 +10,8 @@ export class TelemetryController {
   constructor(private readonly telemetry: TelemetryService) {}
 
   @Post()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin', 'editor')
   ingest(@Body() dto: IngestTelemetryDto) {
     return this.telemetry.ingest(dto);
   }

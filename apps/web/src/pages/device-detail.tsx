@@ -9,6 +9,7 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {Table, proportional, pixel} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
 import {addManualReading, useEnergyStore} from '../lib/store';
+import {usePermissions} from '../lib/auth';
 import {
   addDays,
   bucketize,
@@ -35,6 +36,7 @@ export default function DeviceDetailPage() {
   const {id} = useParams();
   const navigate = useNavigate();
   const {devices, samples, settings} = useEnergyStore();
+  const {canEdit} = usePermissions();
   const device = devices.find(d => d.id === id);
 
   const [manualWatts, setManualWatts] = useState('');
@@ -144,11 +146,13 @@ export default function DeviceDetailPage() {
         actions={
           <>
             <SourceBadge device={device} />
-            <Button
-              label="Editar"
-              variant="secondary"
-              onClick={() => navigate(`/equipamentos/${device.id}/editar`)}
-            />
+            {canEdit ? (
+              <Button
+                label="Editar"
+                variant="secondary"
+                onClick={() => navigate(`/equipamentos/${device.id}/editar`)}
+              />
+            ) : null}
           </>
         }
       />
@@ -225,44 +229,46 @@ export default function DeviceDetailPage() {
             </VStack>
           </Card>
 
-          <Card>
-            <form onSubmit={submitReading}>
-              <VStack gap={3}>
-                <Heading level={4} accessibilityLevel={3}>
-                  Registrar medição manual
-                </Heading>
-                <TextInput
-                  label="Potência (W)"
-                  inputMode="decimal"
-                  placeholder="Ex.: 450"
-                  value={manualWatts}
-                  onChange={setManualWatts}
-                  isRequired
-                  status={manualError ? {type: 'error', message: manualError} : undefined}
-                  width="100%"
-                />
-                <HStack gap={3}>
+          {canEdit ? (
+            <Card>
+              <form onSubmit={submitReading}>
+                <VStack gap={3}>
+                  <Heading level={4} accessibilityLevel={3}>
+                    Registrar medição manual
+                  </Heading>
                   <TextInput
-                    label="Tensão (V)"
+                    label="Potência (W)"
                     inputMode="decimal"
-                    value={manualVoltage}
-                    onChange={setManualVoltage}
-                    isOptional
+                    placeholder="Ex.: 450"
+                    value={manualWatts}
+                    onChange={setManualWatts}
+                    isRequired
+                    status={manualError ? {type: 'error', message: manualError} : undefined}
                     width="100%"
                   />
-                  <TextInput
-                    label="Corrente (A)"
-                    inputMode="decimal"
-                    value={manualCurrent}
-                    onChange={setManualCurrent}
-                    isOptional
-                    width="100%"
-                  />
-                </HStack>
-                <Button label="Salvar medição" variant="primary" type="submit" />
-              </VStack>
-            </form>
-          </Card>
+                  <HStack gap={3}>
+                    <TextInput
+                      label="Tensão (V)"
+                      inputMode="decimal"
+                      value={manualVoltage}
+                      onChange={setManualVoltage}
+                      isOptional
+                      width="100%"
+                    />
+                    <TextInput
+                      label="Corrente (A)"
+                      inputMode="decimal"
+                      value={manualCurrent}
+                      onChange={setManualCurrent}
+                      isOptional
+                      width="100%"
+                    />
+                  </HStack>
+                  <Button label="Salvar medição" variant="primary" type="submit" />
+                </VStack>
+              </form>
+            </Card>
+          ) : null}
         </VStack>
       </Grid>
     </PageFrame>

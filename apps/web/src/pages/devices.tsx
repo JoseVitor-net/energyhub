@@ -8,6 +8,7 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {Table, proportional, pixel} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
 import {deleteDevice, useEnergyStore} from '../lib/store';
+import {usePermissions} from '../lib/auth';
 import {deviceSamples, energyInWindow, latestByDevice, startOfDay} from '../lib/energy';
 import {fmtKwh, fmtWatts} from '../lib/format';
 import {DeviceStatus, MetricCard, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
@@ -24,6 +25,7 @@ interface DeviceRow extends Record<string, unknown> {
 
 export default function DevicesPage() {
   const {devices, samples, settings} = useEnergyStore();
+  const {canEdit} = usePermissions();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -88,7 +90,10 @@ export default function DevicesPage() {
     },
     {key: 'watts', header: 'Potência atual', width: pixel(130)},
     {key: 'today', header: 'Energia hoje', width: pixel(130)},
-    {
+  ];
+
+  if (canEdit) {
+    columns.push({
       key: 'id',
       header: 'Ações',
       width: pixel(210),
@@ -122,8 +127,8 @@ export default function DevicesPage() {
             />
           </HStack>
         ),
-    },
-  ];
+    });
+  }
 
   return (
     <PageFrame>
@@ -131,11 +136,13 @@ export default function DevicesPage() {
         title="Equipamentos"
         description={`${devices.length} equipamento(s) cadastrado(s). Cadastro manual — a descoberta automática chega numa fase futura.`}
         actions={
-          <Button
-            label="Novo equipamento"
-            variant="primary"
-            onClick={() => navigate('/equipamentos/novo')}
-          />
+          canEdit ? (
+            <Button
+              label="Novo equipamento"
+              variant="primary"
+              onClick={() => navigate('/equipamentos/novo')}
+            />
+          ) : undefined
         }
       />
       <TextInput

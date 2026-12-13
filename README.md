@@ -33,7 +33,7 @@ docker compose up --build
 - Web: http://localhost:8080
 - API: http://localhost:3001/health
 
-Na primeira subida, a API roda `prisma migrate deploy` e o **simulador** semeia 7 equipamentos de demonstração (SIM-001…SIM-007, badges **SIMULADO**) com 30 dias de histórico horário e telemetria ao vivo a cada 5s.
+Na primeira subida, a API roda `prisma migrate deploy` e **não há dados simulados**: o painel começa vazio e só mostra telemetria real. Abra http://localhost:8080 e **crie o administrador** (primeiro acesso). Depois disso, o administrador cadastra as demais contas em **Usuários e permissões**.
 
 ## Desenvolvimento local (sem Docker)
 
@@ -53,29 +53,45 @@ npm install
 npm run dev                 # http://localhost:5173
 ```
 
-Sem a API de pé, o front roda **standalone** com o simulador local (estado em `localStorage`): dashboard, CRUD, histórico e custos funcionam completos para demonstração. Com a API conectada, a telemetria do backend é mesclada em tempo real via WebSocket (casada por `externalId` do equipamento) e o simulador local pausa automaticamente.
+O front **exige login real** na API: sem sessão, ele mostra o painel de entrada. Com a API conectada, os equipamentos cadastrados nela e a telemetria são mesclados em tempo real via WebSocket autenticado (casados por `externalId`).
 
 ## O que está implementado
 
 **Web (Astryx obrigatório — ver `apps/web/AGENTS.md`)**
 
-- Shell com navegação lateral: Overview, Monitoramento energético, Equipamentos, Histórico, Relatórios, Configurações (+ Conta/Login).
+- Shell com navegação lateral: Visão geral, Monitoramento energético, Equipamentos, Histórico, Relatórios, Configurações e **Usuários e permissões** (só administrador).
 - Overview: template `dashboard` do Astryx adaptado — gráfico de potência do dia, KPIs (W atual animado, kWh hoje/semana/mês, custo R$), comparação 7 dias vs. anteriores, maiores consumidores e últimas medições.
 - Monitoramento em tempo real com números animados, StatusDot pulsante (respeita `prefers-reduced-motion`).
-- Equipamentos: cadastro manual completo (nome, fabricante, modelo, categoria, identificador, protocolo, fonte), edição, exclusão em dois passos, página individual com métricas, gráfico, últimas medições e **registro de medição manual**.
+- Equipamentos: cadastro manual completo (nome, fabricante, modelo, categoria, identificador, protocolo, fonte), edição, exclusão em dois passos, página individual com métricas, gráfico, últimas medições e **registro de medição manual**. Perfis Leitor não veem ações de escrita.
 - Histórico: filtros por período/dispositivo, buckets de energia (trapezoidal W→kWh), tabela diária com custos.
 - Relatórios: resumo mensal vs. mês anterior, participação por equipamento e exportação CSV.
-- Configurações: tarifa R$/kWh (recalcula custos), liga/desliga e intervalo do simulador, status da API, roadmap de conectores.
+- Configurações: tarifa R$/kWh (só administrador altera), status da API, roadmap de conectores e troca da própria senha.
+- Login obrigatório com JWT e perfis **Administrador / Editor / Leitor**; o painel inteiro fica bloqueado até entrar.
 - Tema customizado `src/theme.ts` (`defineTheme` estendendo o neutral) compilado com `astryx theme build`. Páginas começam de templates (`astryx build`/`template`) e componentes são consultados via `astryx component` antes do uso.
 
 **API**
 
-- Auth JWT (register/login, bcrypt, guard nas rotas de negócio).
+- Auth JWT (bcrypt, login, sessão de 7 dias) com três perfis: **admin** (tudo, inclusive contas), **editor** (equipamentos, medições e pareamento Midea) e **viewer** (somente leitura). O papel é checado no banco em cada rota de escrita, então mudar o perfil vale na hora.
+- **Primeiro acesso** cria o administrador; depois o cadastro público fica fechado e só o admin cria contas em `POST /users`. Admin também rebaixa/promove e exclui contas (sem deixar o painel sem administrador).
+- Troca da própria senha em `PATCH /auth/me/password`; login com freio contra tentativas repetidas.
 - CRUD de equipamentos; telemetria normalizada com **ingestão idempotente** (unique device+timestamp+source); resumo de energia/custo; settings singleton (tarifa).
 - Contrato de telemetria único: `POST /telemetry {deviceId|deviceExternalId, timestamp, watts, voltageV?, currentA?, cumulativeKwh?, source}`. Fontes no enum: `simulator, manual, tuya, mqtt, tasmota, esphome, shelly, tapo, midea, zigbee, matter, snmp, rest, windows-agent`.
 - **MQTT ativo**: broker Mosquitto no compose + ponte de ingestão (genérico `energyhub/<id>/telemetry`, Tasmota `tele/<id>/SENSOR`, Shelly Gen1, ESPHome) — detalhes e exemplos em [`docs/mqtt.md`](docs/mqtt.md). Agente Windows (notebook só no carregador / desktop sempre) em [`apps/agent`](apps/agent/README.md).
 - Motor de energia: integração trapezoidal; lacunas longas (offline) não geram energia fictícia. W ≠ kWh em toda a UI/código.
-- WebSocket: evento `telemetry` a cada nova amostra.
+- WebSocket: evento `telemetry` a cada nova amostra; a conexão exige o mesmo JWT (`auth.token`).
+
+## Contas e permissões
+
+| Perfil | Ver painel | Editar equipamentos / medições | Alterar tarifa | Gerenciar usuários |
+|---|---|---|---|---|
+| **Administrador** | ✅ | ✅ | ✅ | ✅ |
+| **Editor** | ✅ | ✅ | ❌ | ❌ |
+| **Leitor** | ✅ | ❌ | ❌ | ❌ |
+
+- No primeiro acesso (banco vazio), a própria tela de login cria o administrador.
+- Depois disso, o cadastro é fechado: o admin cria as contas em **Usuários e permissões**, com a senha inicial e o perfil.
+- O agente do PC precisa de uma conta **Editor** ou **Administrador** (o Leitor não envia telemetria).
+- Trocar a senha: **Configurações → Sua conta**.
 
 ## Agente Windows (PC → painel, roda no boot)
 
@@ -96,7 +112,7 @@ Detalhes, modelo de estimativa e troubleshooting em [`apps/agent/README.md`](app
 | `DATABASE_URL` | api | — | PostgreSQL (Prisma) |
 | `JWT_SECRET` | api | segredo dev | Assinatura dos tokens (**trocar em produção**) |
 | `PORT` | api | `3001` | Porta da API |
-| `SIMULATOR_ENABLED` | api | `true` | Desliga o simulador do backend (`false`) |
+| `SIMULATOR_ENABLED` | api | `false` | Mantém o simulador desligado (não use em produção) |
 | `SIMULATOR_INTERVAL_SEC` | api | `5` | Intervalo do simulador |
 | `VITE_API_URL` | web | `http://localhost:3001` | URL da API no navegador |
 
@@ -111,7 +127,7 @@ cd apps/web && npx astryx doctor --built dist
 ## Limitações conhecidas / próximos passos
 
 - Conectores cloud (Tuya, Tapo, Midea), Zigbee/Matter/SNMP e descoberta automática: **fases futuras** — a fronteira é o contrato `POST /telemetry` + enum de fontes. MQTT (Tasmota/ESPHome/Shelly/genérico) já está ativo.
-- Autenticação protege a API; o modo local do front usa sessão de demonstração no navegador quando a API está ausente.
+- Autenticação protege a API e o painel; os dados de equipamentos são compartilhados entre as contas (o perfil controla o que cada uma pode alterar).
 - Rollups/agregações materializadas entram quando o volume de amostras justificar; hoje agregamos na leitura (buckets por dispositivo).
 - Bundle inicial do front é grande (Astryx completo); code-splitting por rota é otimização futura.
 - Docker não foi executado neste ambiente de desenvolvimento (sem daemon) — compose/Dockerfiles foram revisados, mas o primeiro `docker compose up --build` é a validação final em máquina com Docker.

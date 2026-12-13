@@ -16,13 +16,14 @@ import {Banner} from '@astryxdesign/core/Banner';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {Heading} from '@astryxdesign/core/Text';
 import {
+  ArrowRightOnRectangleIcon,
   BoltIcon,
   ClockIcon,
   Cog6ToothIcon,
   CpuChipIcon,
   DocumentChartBarIcon,
   HomeIcon,
-  UserIcon,
+  UserGroupIcon,
 } from '@heroicons/react/24/outline';
 import OverviewPage from './pages/dashboard';
 import MonitoringPage from './pages/monitoring';
@@ -33,8 +34,15 @@ import HistoryPage from './pages/history';
 import ReportsPage from './pages/reports';
 import SettingsPage from './pages/settings';
 import LoginPage from './pages/login';
+import UsersPage from './pages/users';
 import {addSamples, getState, purgeSeededSimulators, setDeviceStatus, upsertApiDevice, useEnergyStore} from './lib/store';
-import {apiHealth, fetchApiDevices, fetchApiTelemetry, subscribeApiTelemetry} from './lib/api';
+import {apiHealth, apiMe, fetchApiDevices, fetchApiTelemetry, subscribeApiTelemetry} from './lib/api';
+import {
+  ROLE_LABEL,
+  logout,
+  updateSessionUser,
+  useSession,
+} from './lib/auth';
 import {fmtBrl} from './lib/format';
 import {fmtWatts} from './lib/format';
 import {currentTotalWatts} from './lib/energy';
@@ -52,6 +60,7 @@ export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const {devices, samples, settings} = useEnergyStore();
+  const session = useSession();
   // Branded opening: short animated splash (skipped for reduced-motion users).
   const [intro, setIntro] = useState(
     () =>
@@ -72,50 +81,66 @@ export default function App() {
     };
   }, [intro]);
 
+  // Keep the session honest: an expired/revoked token sends the user back to
+  // the login panel, and a role changed by the admin is picked up right away.
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    void apiMe(session.token).then(user => {
+      if (cancelled) return;
+      if (!user) {
+        logout();
+        return;
+      }
+      updateSessionUser(user);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.id, session?.token]);
+
   const onlineCount = devices.filter(d => d.connectionStatus === 'online').length;
 
   // API telemetry bridge: backend samples are matched to local devices by
   // externalId (agent, MQTT connectors and the Midea bridge all feed here).
   useEffect(() => {
+    if (!session) return;
+    const token = session.token;
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
     (async () => {
       const ok = await apiHealth();
       if (!ok || cancelled) return;
-      // Merge API-registered devices (e.g. the Windows Agent PC) when the
-      // user has logged in against the API (token saved by the login page).
-      const token = localStorage.getItem('energyhub.accessToken');
-      if (token) {
-        try {
-          const apiDevices = await fetchApiDevices(token);
-          if (apiDevices && !cancelled) {
-            // Real mode: once the API has user-added devices, drop the local
-            // simulated demo fleet so the panel shows only real equipment.
-            if (apiDevices.some(d => d.source !== 'simulator')) purgeSeededSimulators();
-            for (const apiDevice of apiDevices) {
-              const localId = upsertApiDevice(apiDevice);
-              if (apiDevice.connectionStatus) setDeviceStatus(localId, apiDevice.connectionStatus);
-              const apiSamples = await fetchApiTelemetry(token, apiDevice.id, 500);
-              if (apiSamples && apiSamples.length > 0) {
-                addSamples(
-                  apiSamples.map(s => ({
-                    id: s.id ?? `${localId}@${s.timestamp}@${s.source ?? 'rest'}`,
-                    deviceId: localId,
-                    timestamp: s.timestamp,
-                    watts: s.watts,
-                    voltageV: s.voltageV ?? null,
-                    currentA: s.currentA ?? null,
-                    cumulativeKwh: s.cumulativeKwh ?? null,
-                    source: s.source ?? 'rest',
-                    externalId: s.externalId ?? apiDevice.externalId,
-                  })),
-                );
-              }
+      // Merge API-registered devices (agent/Midea) into the panel store.
+      try {
+        const apiDevices = await fetchApiDevices(token);
+        if (apiDevices && !cancelled) {
+          // Real mode: once the API has user-added devices, drop the local
+          // simulated demo fleet so the panel shows only real equipment.
+          if (apiDevices.some(d => d.source !== 'simulator')) purgeSeededSimulators();
+          for (const apiDevice of apiDevices) {
+            const localId = upsertApiDevice(apiDevice);
+            if (apiDevice.connectionStatus) setDeviceStatus(localId, apiDevice.connectionStatus);
+            const apiSamples = await fetchApiTelemetry(token, apiDevice.id, 500);
+            if (apiSamples && apiSamples.length > 0) {
+              addSamples(
+                apiSamples.map(s => ({
+                  id: s.id ?? `${localId}@${s.timestamp}@${s.source ?? 'rest'}`,
+                  deviceId: localId,
+                  timestamp: s.timestamp,
+                  watts: s.watts,
+                  voltageV: s.voltageV ?? null,
+                  currentA: s.currentA ?? null,
+                  cumulativeKwh: s.cumulativeKwh ?? null,
+                  source: s.source ?? 'rest',
+                  externalId: s.externalId ?? apiDevice.externalId,
+                })),
+              );
             }
           }
-        } catch {
-          // merge is best-effort; live socket samples still flow below
         }
+      } catch {
+        // merge is best-effort; live socket samples still flow below
       }
       try {
         const off = await subscribeApiTelemetry(payload => {
@@ -147,12 +172,15 @@ export default function App() {
       cancelled = true;
       unsubscribe?.();
     };
-  }, []);
+  }, [session?.id, session?.token]);
 
   const isSelected = (path: string) =>
     path === '/'
       ? location.pathname === '/'
       : location.pathname.startsWith(path);
+
+  // Hard gate: without a real API session, only the login panel renders.
+  if (!session) return <LoginPage />;
 
   if (intro) {
     return (
@@ -236,6 +264,16 @@ export default function App() {
               />
             ))}
           </SideNavSection>
+          {session.role === 'admin' ? (
+            <SideNavSection title="Administração">
+              <SideNavItem
+                label="Usuários e permissões"
+                icon={<Icon icon={UserGroupIcon} size="sm" />}
+                isSelected={isSelected('/usuarios')}
+                onClick={() => navigate('/usuarios')}
+              />
+            </SideNavSection>
+          ) : null}
         </SideNav>
       }
       topNav={
@@ -245,12 +283,22 @@ export default function App() {
               <Text type="supporting" color="secondary">
                 {devices.length > 0 ? 'Tempo real' : 'Nenhum equipamento ainda'}
               </Text>
+              <Badge
+                label={ROLE_LABEL[session.role]}
+                variant={session.role === 'admin' ? 'success' : 'neutral'}
+              />
+              <Text type="supporting" color="secondary">
+                {session.name}
+              </Text>
               <Button
-                label="Conta"
+                label="Sair"
                 variant="ghost"
                 size="sm"
-                icon={<Icon icon={UserIcon} size="sm" />}
-                onClick={() => navigate('/login')}
+                icon={<Icon icon={ArrowRightOnRectangleIcon} size="sm" />}
+                onClick={() => {
+                  logout();
+                  navigate('/login');
+                }}
               />
             </HStack>
           }
@@ -267,6 +315,7 @@ export default function App() {
         <Route path="/historico" element={<HistoryPage />} />
         <Route path="/relatorios" element={<ReportsPage />} />
         <Route path="/configuracoes" element={<SettingsPage />} />
+        <Route path="/usuarios" element={<UsersPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

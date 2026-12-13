@@ -6,7 +6,7 @@ Programa único compilado (PyInstaller, ~14 MB, GUI escura arredondada em Custom
 
 1. Abra `EnergyHubAgent.exe`
 2. Ele **procura o servidor EnergyHub sozinho na rede** (scan + handshake `/discovery` — sem conflito de porta) e **detecta este PC sozinho** (CPU/TDP sugerido, monitores, notebook × desktop pela bateria) — veja a linha de status
-3. Digite **e‑mail e senha** da sua conta EnergyHub (só isso é manual)
+3. Digite **e-mail e senha** da sua conta EnergyHub (precisa ter perfil **Editor** ou **Administrador**, criado pelo admin do painel) — só isso é manual
 4. Clique no botão grande **Conectar e iniciar** — ele cadastra este PC e começa a telemetria
 
 **Comportamento em segundo plano (perguntas frequentes)**

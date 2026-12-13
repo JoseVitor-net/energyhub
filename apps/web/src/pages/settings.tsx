@@ -8,17 +8,32 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {Badge} from '@astryxdesign/core/Badge';
 import {useQuery} from '@tanstack/react-query';
 import {updateSettings, useEnergyStore} from '../lib/store';
-import {apiHealth} from '../lib/api';
+import {apiChangePassword, apiHealth, ApiRequestError} from '../lib/api';
 import {INTEGRATION_SOURCES} from '../lib/types';
 import {fmtBrl} from '../lib/format';
+import {
+  ROLE_DESCRIPTION,
+  ROLE_LABEL,
+  logout,
+  usePermissions,
+  useSession,
+} from '../lib/auth';
 import {PageFrame, PageHeader} from '../components/widgets';
 
 export default function SettingsPage() {
   const {settings} = useEnergyStore();
+  const session = useSession();
+  const {canEdit, canManageSettings, canManageUsers} = usePermissions();
   const navigate = useNavigate();
   const [tariffDraft, setTariffDraft] = useState(String(settings.tariffBrlPerKwh).replace('.', ','));
   const [tariffError, setTariffError] = useState<string | undefined>(undefined);
   const [savedNote, setSavedNote] = useState('');
+
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [passwordError, setPasswordError] = useState<string | undefined>(undefined);
+  const [passwordNote, setPasswordNote] = useState<string | undefined>(undefined);
+  const [passwordBusy, setPasswordBusy] = useState(false);
 
   const health = useQuery({queryKey: ['api-health'], queryFn: apiHealth, retry: false});
 
@@ -37,14 +52,35 @@ export default function SettingsPage() {
     setSavedNote(`Tarifa salva: ${fmtBrl(value)}/kWh. Todos os custos foram recalculados.`);
   };
 
-  const userRaw = localStorage.getItem('energyhub.user');
-  const user = userRaw ? (JSON.parse(userRaw) as {name?: string; email?: string}) : null;
+  const changePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordError(undefined);
+    setPasswordNote(undefined);
+    if (!currentPassword || newPassword.length < 8) {
+      setPasswordError('Informe a senha atual e uma nova senha com pelo menos 8 caracteres.');
+      return;
+    }
+    if (!session) return;
+    setPasswordBusy(true);
+    try {
+      await apiChangePassword(session.token, currentPassword, newPassword);
+      setPasswordNote('Senha atualizada. Use a nova senha no próximo acesso.');
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (error) {
+      setPasswordError(
+        error instanceof ApiRequestError ? error.message : 'Não foi possível trocar a senha.',
+      );
+    } finally {
+      setPasswordBusy(false);
+    }
+  };
 
   return (
     <PageFrame>
       <PageHeader
         title="Configurações"
-        description="Tarifa de energia, agente Windows, integração com a API e conta."
+        description="Tarifa de energia, agente Windows, integração com a API e sua conta."
       />
 
       <Card>
@@ -56,48 +92,59 @@ export default function SettingsPage() {
             Valor em R$/kWh usado para estimar o custo de todo o consumo medido.
             Não inclui impostos nem bandeiras tarifárias.
           </Text>
-          <HStack gap={3} vAlign="end">
-            <TextInput
-              label="Tarifa (R$/kWh)"
-              inputMode="decimal"
-              value={tariffDraft}
-              onChange={v => {
-                setTariffDraft(v);
-                setSavedNote('');
-              }}
-              isRequired
-              status={tariffError ? {type: 'error', message: tariffError} : undefined}
-              width={220}
-            />
-            <Button label="Salvar tarifa" variant="primary" onClick={saveTariff} />
-          </HStack>
-          {savedNote ? (
-            <Badge label={savedNote} variant="success" />
-          ) : null}
+          {canManageSettings ? (
+            <>
+              <HStack gap={3} vAlign="end">
+                <TextInput
+                  label="Tarifa (R$/kWh)"
+                  inputMode="decimal"
+                  value={tariffDraft}
+                  onChange={v => {
+                    setTariffDraft(v);
+                    setSavedNote('');
+                  }}
+                  isRequired
+                  status={tariffError ? {type: 'error', message: tariffError} : undefined}
+                  width={220}
+                />
+                <Button label="Salvar tarifa" variant="primary" onClick={saveTariff} />
+              </HStack>
+              {savedNote ? <Badge label={savedNote} variant="success" /> : null}
+            </>
+          ) : (
+            <HStack gap={2} vAlign="center">
+              <Badge label={`${fmtBrl(settings.tariffBrlPerKwh)}/kWh`} variant="info" />
+              <Text type="supporting" color="secondary">
+                Somente o administrador altera a tarifa.
+              </Text>
+            </HStack>
+          )}
         </VStack>
       </Card>
 
-      <Card>
-        <VStack gap={4}>
-          <Heading level={4} accessibilityLevel={3}>
-            Agente Windows (este computador)
-          </Heading>
-          <Text type="body" color="secondary">
-            O programa EnergyHubAgent.exe encontra o painel sozinho na rede,
-            pede só seu login e já sai enviando a telemetria deste PC (notebook
-            só no carregador; desktop sempre). Instale com “iniciar com o
-            Windows” marcado e ele roda em segundo plano, mesmo bloqueado.
-          </Text>
-          <HStack gap={2}>
-            <Button label="Baixar EnergyHubAgent.exe" variant="primary" href="/agent/EnergyHubAgent.exe" />
-            <Button
-              label="Adicionar computador"
-              variant="secondary"
-              onClick={() => navigate('/equipamentos/novo')}
-            />
-          </HStack>
-        </VStack>
-      </Card>
+      {canEdit ? (
+        <Card>
+          <VStack gap={4}>
+            <Heading level={4} accessibilityLevel={3}>
+              Agente Windows (este computador)
+            </Heading>
+            <Text type="body" color="secondary">
+              O programa EnergyHubAgent.exe encontra o painel sozinho na rede,
+              pede só seu login e já sai enviando a telemetria deste PC (notebook
+              só no carregador; desktop sempre). Instale com “iniciar com o
+              Windows” marcado e ele roda em segundo plano, mesmo bloqueado.
+            </Text>
+            <HStack gap={2}>
+              <Button label="Baixar EnergyHubAgent.exe" variant="primary" href="/agent/EnergyHubAgent.exe" />
+              <Button
+                label="Adicionar computador"
+                variant="secondary"
+                onClick={() => navigate('/equipamentos/novo')}
+              />
+            </HStack>
+          </VStack>
+        </Card>
+      ) : null}
 
       <Card>
         <VStack gap={4}>
@@ -156,15 +203,72 @@ export default function SettingsPage() {
       <Card>
         <VStack gap={4}>
           <Heading level={4} accessibilityLevel={3}>
-            Conta
+            Sua conta
           </Heading>
+          <HStack gap={2} vAlign="center">
+            <Text type="body" weight="semibold">
+              {session?.name ?? '—'}
+            </Text>
+            <Badge
+              label={session ? ROLE_LABEL[session.role] : 'Sem sessão'}
+              variant={session?.role === 'admin' ? 'success' : 'neutral'}
+            />
+          </HStack>
           <Text type="body" color="secondary">
-            {user
-              ? `Sessão local como ${user.name ?? ''} (${user.email ?? ''}). A autenticação real (JWT) é feita pela API.`
-              : 'Nenhuma sessão ativa. Entre para vincular sua conta à API.'}
+            {session?.email ?? 'Nenhuma sessão ativa.'}
+            {session ? ` · ${ROLE_DESCRIPTION[session.role]}` : ''}
           </Text>
+
+          <form onSubmit={changePassword}>
+            <VStack gap={3}>
+              <Text type="body" weight="semibold">
+                Trocar senha
+              </Text>
+              <HStack gap={3} vAlign="end">
+                <TextInput
+                  label="Senha atual"
+                  type="password"
+                  value={currentPassword}
+                  onChange={value => {
+                    setCurrentPassword(value);
+                    setPasswordError(undefined);
+                  }}
+                  autoComplete="current-password"
+                  width="100%"
+                />
+                <TextInput
+                  label="Nova senha"
+                  type="password"
+                  placeholder="Mínimo de 8 caracteres"
+                  value={newPassword}
+                  onChange={value => {
+                    setNewPassword(value);
+                    setPasswordError(undefined);
+                  }}
+                  autoComplete="new-password"
+                  width="100%"
+                />
+              </HStack>
+              <HStack>
+                <Button label="Atualizar senha" variant="secondary" type="submit" isLoading={passwordBusy} />
+              </HStack>
+              {passwordError ? <Badge label={passwordError} variant="error" /> : null}
+              {passwordNote ? <Badge label={passwordNote} variant="success" /> : null}
+            </VStack>
+          </form>
+
           <HStack gap={2}>
-            <Button label={user ? 'Trocar de conta' : 'Entrar'} variant="secondary" onClick={() => navigate('/login')} />
+            {canManageUsers ? (
+              <Button label="Gerenciar usuários" variant="secondary" onClick={() => navigate('/usuarios')} />
+            ) : null}
+            <Button
+              label="Sair da conta"
+              variant="ghost"
+              onClick={() => {
+                logout();
+                navigate('/login');
+              }}
+            />
           </HStack>
         </VStack>
       </Card>

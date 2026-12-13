@@ -7,6 +7,7 @@ import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {Selector} from '@astryxdesign/core/Selector';
 import {addDevice, updateDevice, useEnergyStore} from '../lib/store';
+import {usePermissions} from '../lib/auth';
 import {DEVICE_CATEGORIES, INTEGRATION_SOURCES} from '../lib/types';
 import type {TelemetrySource} from '../lib/types';
 import {PageFrame, PageHeader} from '../components/widgets';
@@ -21,6 +22,7 @@ export default function DeviceFormPage() {
   const {id} = useParams();
   const navigate = useNavigate();
   const {devices} = useEnergyStore();
+  const {canEdit} = usePermissions();
   const existing = id ? devices.find(d => d.id === id) : undefined;
   const isEdit = Boolean(existing);
 
@@ -39,6 +41,19 @@ export default function DeviceFormPage() {
   const [protocol, setProtocol] = useState(existing?.protocol ?? '');
   const [source, setSource] = useState(existing?.source ?? 'manual');
   const [nameError, setNameError] = useState<string | undefined>(undefined);
+
+  if (!canEdit) {
+    return (
+      <PageFrame>
+        <PageHeader title="Sem permissão" />
+        <Text type="body" color="secondary">
+          Seu perfil é somente leitura. Peça ao administrador para alterar seu
+          perfil para Editor ou Administrador.
+        </Text>
+        <Button label="Voltar para equipamentos" variant="secondary" onClick={() => navigate('/equipamentos')} />
+      </PageFrame>
+    );
+  }
 
   if (id && !existing) {
     return (

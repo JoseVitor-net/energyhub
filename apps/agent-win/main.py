@@ -410,21 +410,34 @@ class Api:
     def login_or_register(self):
         saved_token = self.cfg.get("accessToken", "")
         self.cfg["accessToken"] = ""
+        login_status, login_data = 0, None
         try:
-            status, data = self.call("POST", "/auth/login", {"email": self.cfg["email"], "password": self.cfg["password"]})
-            if status in (200, 201) and data and "accessToken" in data:
-                self.cfg["accessToken"] = data["accessToken"]
+            login_status, login_data = self.call(
+                "POST", "/auth/login",
+                {"email": self.cfg["email"], "password": self.cfg["password"]},
+            )
+            if login_status in (200, 201) and login_data and "accessToken" in login_data:
+                self.cfg["accessToken"] = login_data["accessToken"]
                 save_config(self.cfg)
                 return
         except Exception:
             pass
+        # Public registration only exists on a fresh server (first admin).
+        status, info = self.call("GET", "/auth/status")
+        if status != 200 or not (info or {}).get("selfRegistration"):
+            self.cfg["accessToken"] = saved_token
+            message = (login_data or {}).get("message") or "e-mail ou senha inválidos."
+            raise RuntimeError(
+                f"não foi possível entrar: {message} "
+                "Peça ao administrador do painel para criar sua conta com perfil Editor."
+            )
         status, data = self.call(
             "POST", "/auth/register",
             {"email": self.cfg["email"], "password": self.cfg["password"], "name": self.cfg.get("userName", "Agente Windows")},
         )
         if status not in (200, 201) or not data or "accessToken" not in data:
             self.cfg["accessToken"] = saved_token
-            raise RuntimeError(f"login/registro falhou (HTTP {status}): {(data or {}).get('message', '')}")
+            raise RuntimeError(f"cadastro falhou (HTTP {status}): {(data or {}).get('message', '')}")
         self.cfg["accessToken"] = data["accessToken"]
         save_config(self.cfg)
 
