@@ -1,0 +1,16 @@
+{
+  "name": "energyhub-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Agente Windows do EnergyHub — telemetria de energia do PC para o painel (roda no boot via Tarefa Agendada)",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node agent.mjs",
+    "setup": "node agent.mjs --setup",
+    "once": "node agent.mjs --once",
+    "dry-run": "node agent.mjs --dry-run"
+  }
+}

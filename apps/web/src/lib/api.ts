@@ -1,4 +1,4 @@
-import type {TelemetrySample} from './types';
+import type {ConnectionStatus, TelemetrySample, TelemetrySource} from './types';
 
 /**
  * API client (NestJS backend). The web app works standalone with the local
@@ -76,6 +76,7 @@ export async function apiLogin(
 }
 
 export interface ApiTelemetryPayload {
+  id?: string;
   deviceId: string;
   deviceExternalId?: string;
   timestamp: string;
@@ -85,6 +86,50 @@ export interface ApiTelemetryPayload {
   cumulativeKwh?: number | null;
   source?: TelemetrySample['source'];
   externalId?: string | null;
+}
+
+export interface ApiDeviceRecord {
+  id: string;
+  name: string;
+  manufacturer: string;
+  model: string;
+  category: string;
+  externalId: string;
+  protocol: string;
+  source: TelemetrySource;
+  connectionStatus: ConnectionStatus;
+  profile?: string | null;
+  createdAt: string;
+}
+
+/** Devices registered in the API (needs the JWT saved at login). */
+export async function fetchApiDevices(token: string): Promise<ApiDeviceRecord[] | null> {
+  try {
+    const res = await fetchWithTimeout('/devices', 4000, {
+      headers: {Authorization: `Bearer ${token}`},
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as ApiDeviceRecord[];
+  } catch {
+    return null;
+  }
+}
+
+/** Recent stored samples for one API device. */
+export async function fetchApiTelemetry(
+  token: string,
+  deviceId: string,
+  limit = 500,
+): Promise<ApiTelemetryPayload[] | null> {
+  try {
+    const res = await fetchWithTimeout(`/telemetry?deviceId=${encodeURIComponent(deviceId)}&limit=${limit}`, 5000, {
+      headers: {Authorization: `Bearer ${token}`},
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as ApiTelemetryPayload[];
+  } catch {
+    return null;
+  }
 }
 
 /** Subscribe to the API simulator/connector feed. Returns unsubscribe. */

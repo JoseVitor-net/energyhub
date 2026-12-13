@@ -33,8 +33,8 @@ import HistoryPage from './pages/history';
 import ReportsPage from './pages/reports';
 import SettingsPage from './pages/settings';
 import LoginPage from './pages/login';
-import {addSamples, getState, tickSimulator, useEnergyStore} from './lib/store';
-import {apiHealth, subscribeApiTelemetry} from './lib/api';
+import {addSamples, getState, setDeviceStatus, tickSimulator, upsertApiDevice, useEnergyStore} from './lib/store';
+import {apiHealth, fetchApiDevices, fetchApiTelemetry, subscribeApiTelemetry} from './lib/api';
 import {fmtBrl} from './lib/format';
 import {fmtWatts} from './lib/format';
 import {currentTotalWatts} from './lib/energy';
@@ -95,6 +95,38 @@ export default function App() {
     (async () => {
       const ok = await apiHealth();
       if (!ok || cancelled) return;
+      // Merge API-registered devices (e.g. the Windows Agent PC) when the
+      // user has logged in against the API (token saved by the login page).
+      const token = localStorage.getItem('energyhub.accessToken');
+      if (token) {
+        try {
+          const apiDevices = await fetchApiDevices(token);
+          if (apiDevices && !cancelled) {
+            for (const apiDevice of apiDevices) {
+              const localId = upsertApiDevice(apiDevice);
+              if (apiDevice.connectionStatus) setDeviceStatus(localId, apiDevice.connectionStatus);
+              const apiSamples = await fetchApiTelemetry(token, apiDevice.id, 500);
+              if (apiSamples && apiSamples.length > 0) {
+                addSamples(
+                  apiSamples.map(s => ({
+                    id: s.id ?? `${localId}@${s.timestamp}@${s.source ?? 'rest'}`,
+                    deviceId: localId,
+                    timestamp: s.timestamp,
+                    watts: s.watts,
+                    voltageV: s.voltageV ?? null,
+                    currentA: s.currentA ?? null,
+                    cumulativeKwh: s.cumulativeKwh ?? null,
+                    source: s.source ?? 'rest',
+                    externalId: s.externalId ?? apiDevice.externalId,
+                  })),
+                );
+              }
+            }
+          }
+        } catch {
+          // merge is best-effort; local simulator keeps running
+        }
+      }
       try {
         const off = await subscribeApiTelemetry(payload => {
           const local = getState().devices.find(

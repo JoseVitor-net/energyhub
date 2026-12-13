@@ -72,6 +72,18 @@ Sem a API de pé, o front roda **standalone** com o simulador local (estado em `
 - Motor de energia: integração trapezoidal; lacunas longas (offline) não geram energia fictícia. W ≠ kWh em toda a UI/código.
 - WebSocket: evento `telemetry` a cada nova amostra.
 
+## Agente Windows (PC → painel, roda no boot)
+
+`apps/agent` é um agente Node sem dependências que roda sempre no PC (Tarefa Agendada do Windows como SYSTEM: inicia no boot, reinicia se cair), estima os watts do computador (TDP × uso de CPU + GPU via nvidia-smi quando presente) e envia telemetria a cada 5s para `POST /telemetry` (`source: windows-agent`), com fila offline em spool.
+
+```powershell
+cd apps\agent
+node agent.mjs --setup        # conta + cadastro do PC na API
+.\install.ps1                 # Administrador: instala a tarefa do boot
+```
+
+Detalhes, modelo de estimativa e troubleshooting em [`apps/agent/README.md`](apps/agent/README.md). No painel, entre com a conta do agente e aperte F5 para o PC aparecer mesclado aos equipamentos.
+
 ## Variáveis de ambiente
 
 | Variável | Onde | Default | Para quê |

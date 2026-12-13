@@ -1,0 +1,5 @@
+agent.config.json
+agent.log
+agent.log.old
+agent-spool.jsonl
+node_modules/

@@ -153,6 +153,46 @@ export function addManualReading(
   setDeviceStatus(deviceId, 'online');
 }
 
+export interface ApiDeviceLike {
+  id: string;
+  name: string;
+  manufacturer: string;
+  model: string;
+  category: string;
+  externalId: string;
+  protocol: string;
+  source: Device['source'];
+  connectionStatus: Device['connectionStatus'];
+  profile?: string | null;
+  createdAt: string;
+}
+
+/**
+ * Merge an API-registered device into the local store, matched by externalId
+ * (simulator devices already exist locally and are reused, never duplicated).
+ * Returns the local device id.
+ */
+export function upsertApiDevice(api: ApiDeviceLike): string {
+  const existing = state.devices.find(d => d.externalId === api.externalId);
+  if (existing) return existing.id;
+  const device: Device = {
+    id: `api-${api.id}`,
+    name: api.name,
+    manufacturer: api.manufacturer ?? '',
+    model: api.model ?? '',
+    category: api.category ?? 'Outros',
+    externalId: api.externalId,
+    protocol: api.protocol ?? '',
+    source: api.source,
+    connectionStatus: api.connectionStatus ?? 'unknown',
+    profile: api.profile ?? undefined,
+    createdAt: api.createdAt,
+  };
+  state = {...state, devices: [...state.devices, device]};
+  emit();
+  return device.id;
+}
+
 export function updateSettings(patch: Partial<Settings>) {
   state = {...state, settings: {...state.settings, ...patch}};
   emit();
