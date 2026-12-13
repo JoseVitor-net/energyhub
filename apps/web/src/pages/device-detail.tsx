@@ -1,0 +1,262 @@
+import {useMemo, useState} from 'react';
+import {useNavigate, useParams} from 'react-router-dom';
+import {VStack, HStack} from '@astryxdesign/core/Layout';
+import {Grid} from '@astryxdesign/core/Grid';
+import {Heading, Text} from '@astryxdesign/core/Text';
+import {Card} from '@astryxdesign/core/Card';
+import {Button} from '@astryxdesign/core/Button';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {Table, proportional, pixel} from '@astryxdesign/core/Table';
+import type {TableColumn} from '@astryxdesign/core/Table';
+import {addManualReading, useEnergyStore} from '../lib/store';
+import {
+  addDays,
+  bucketize,
+  deviceSamples,
+  energyInWindow,
+  latestByDevice,
+  onTimeMs,
+  startOfDay,
+} from '../lib/energy';
+import {fmtBrl, fmtDurationMs, fmtHourLabel, fmtKwh, fmtNumber, fmtTime, fmtWatts} from '../lib/format';
+import {WattsAreaChart} from '../components/charts';
+import {DeviceStatus, MetricCard, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
+
+interface ReadingRow extends Record<string, unknown> {
+  id: string;
+  time: string;
+  watts: string;
+  voltage: string;
+  current: string;
+  source: string;
+}
+
+export default function DeviceDetailPage() {
+  const {id} = useParams();
+  const navigate = useNavigate();
+  const {devices, samples, settings} = useEnergyStore();
+  const device = devices.find(d => d.id === id);
+
+  const [manualWatts, setManualWatts] = useState('');
+  const [manualVoltage, setManualVoltage] = useState('');
+  const [manualCurrent, setManualCurrent] = useState('');
+  const [manualError, setManualError] = useState<string | undefined>(undefined);
+
+  const tariff = settings.tariffBrlPerKwh;
+  const now = new Date();
+  const todayStart = startOfDay(now);
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+
+  const devSamples = useMemo(
+    () => (id ? deviceSamples(samples, id) : []),
+    [samples, id],
+  );
+  const latest = id ? latestByDevice(devSamples).get(id) : undefined;
+  const today = energyInWindow(devSamples, todayStart, now, tariff);
+  const month = energyInWindow(devSamples, monthStart, now, tariff);
+  const onMs = onTimeMs(devSamples, todayStart, now);
+
+  const hourly = useMemo(
+    () =>
+      bucketize(devSamples, todayStart, addDays(todayStart, 1), 3_600_000, fmtHourLabel).map(b => ({
+        label: b.label,
+        value: Math.round(b.avgWatts),
+      })),
+    [devSamples, todayStart],
+  );
+
+  if (!device) {
+    return (
+      <PageFrame>
+        <PageHeader title="Equipamento não encontrado" />
+        <Button label="Voltar para equipamentos" variant="secondary" onClick={() => navigate('/equipamentos')} />
+      </PageFrame>
+    );
+  }
+
+  const recentRows: ReadingRow[] = [...devSamples]
+    .reverse()
+    .slice(0, 10)
+    .map(s => ({
+      id: s.id,
+      time: fmtTime(s.timestamp),
+      watts: fmtWatts(s.watts),
+      voltage: s.voltageV != null ? `${fmtNumber(s.voltageV, 0)} V` : '—',
+      current: s.currentA != null ? `${fmtNumber(s.currentA, 2)} A` : '—',
+      source: s.source === 'simulator' ? 'Simulador' : s.source === 'manual' ? 'Manual' : s.source,
+    }));
+  const readingColumns: TableColumn<ReadingRow>[] = [
+    {key: 'time', header: 'Hora', width: pixel(110)},
+    {key: 'watts', header: 'Potência', width: pixel(120)},
+    {key: 'voltage', header: 'Tensão', width: proportional(1)},
+    {key: 'current', header: 'Corrente', width: proportional(1)},
+    {key: 'source', header: 'Fonte', width: pixel(120)},
+  ];
+
+  const parseOptional = (v: string): number | null => {
+    const trimmed = v.trim().replace(',', '.');
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  const submitReading = (e: React.FormEvent) => {
+    e.preventDefault();
+    const watts = parseOptional(manualWatts);
+    if (watts === null || watts < 0) {
+      setManualError('Informe a potência em watts (ex.: 450).');
+      return;
+    }
+    setManualError(undefined);
+    addManualReading(device.id, {
+      watts,
+      voltageV: parseOptional(manualVoltage),
+      currentA: parseOptional(manualCurrent),
+    });
+    setManualWatts('');
+    setManualVoltage('');
+    setManualCurrent('');
+  };
+
+  const infoRows: Array<{label: string; value: string}> = [
+    {label: 'Fabricante', value: device.manufacturer || '—'},
+    {label: 'Modelo', value: device.model || '—'},
+    {label: 'Categoria', value: device.category},
+    {label: 'Identificador', value: device.externalId},
+    {label: 'Protocolo', value: device.protocol},
+    {label: 'Fonte dos dados', value: device.source === 'simulator' ? 'Simulador' : device.source},
+    {label: 'Cadastrado em', value: new Date(device.createdAt).toLocaleDateString('pt-BR')},
+  ];
+
+  return (
+    <PageFrame>
+      <PageHeader
+        title={device.name}
+        description={`${device.manufacturer} ${device.model} · ${device.category}`}
+        actions={
+          <>
+            <SourceBadge device={device} />
+            <Button
+              label="Editar"
+              variant="secondary"
+              onClick={() => navigate(`/equipamentos/${device.id}/editar`)}
+            />
+          </>
+        }
+      />
+
+      <HStack gap={3} vAlign="center">
+        <DeviceStatus device={device} />
+        <Text type="supporting" color="secondary">
+          {latest ? `Última medição ${fmtTime(latest.timestamp)}` : 'Sem medições registradas'}
+        </Text>
+      </HStack>
+
+      <Grid columns={{minWidth: 200, max: 5, repeat: 'fit'}} gap={4}>
+        <MetricCard
+          label="Potência instantânea"
+          numericValue={latest?.watts ?? 0}
+          format={fmtWatts}
+        />
+        <MetricCard label="Energia hoje" numericValue={today.kwh} format={fmtKwh} />
+        <MetricCard
+          label="Energia no mês"
+          numericValue={month.kwh}
+          format={fmtKwh}
+          note={`Custo no mês: ${fmtBrl(month.costBrl)}`}
+        />
+        <MetricCard label="Custo hoje" numericValue={today.costBrl} format={fmtBrl} />
+        <MetricCard label="Tempo ligado hoje" displayValue={fmtDurationMs(onMs)} />
+      </Grid>
+
+      <Card>
+        <VStack gap={4}>
+          <Heading level={4} accessibilityLevel={3}>
+            Potência ao longo do dia (W)
+          </Heading>
+          <WattsAreaChart data={hourly} name="Potência média" height={260} />
+        </VStack>
+      </Card>
+
+      <Grid columns={{minWidth: 340, max: 2, repeat: 'fit'}} gap={4}>
+        <Card>
+          <VStack gap={4}>
+            <Heading level={4} accessibilityLevel={3}>
+              Últimas medições
+            </Heading>
+            <Table<ReadingRow>
+              data={recentRows}
+              columns={readingColumns}
+              idKey="id"
+              density="compact"
+              dividers="rows"
+              hasHover
+              emptyState={
+                <Text type="supporting" color="secondary">
+                  Nenhuma medição ainda. Registre uma leitura manual ou ative o simulador.
+                </Text>
+              }
+            />
+          </VStack>
+        </Card>
+
+        <VStack gap={4}>
+          <Card>
+            <VStack gap={3}>
+              <Heading level={4} accessibilityLevel={3}>
+                Informações do equipamento
+              </Heading>
+              {infoRows.map(row => (
+                <HStack key={row.label} hAlign="between">
+                  <Text type="body" color="secondary">
+                    {row.label}
+                  </Text>
+                  <Text type="body">{row.value}</Text>
+                </HStack>
+              ))}
+            </VStack>
+          </Card>
+
+          <Card>
+            <form onSubmit={submitReading}>
+              <VStack gap={3}>
+                <Heading level={4} accessibilityLevel={3}>
+                  Registrar medição manual
+                </Heading>
+                <TextInput
+                  label="Potência (W)"
+                  inputMode="decimal"
+                  placeholder="Ex.: 450"
+                  value={manualWatts}
+                  onChange={setManualWatts}
+                  isRequired
+                  status={manualError ? {type: 'error', message: manualError} : undefined}
+                  width="100%"
+                />
+                <HStack gap={3}>
+                  <TextInput
+                    label="Tensão (V)"
+                    inputMode="decimal"
+                    value={manualVoltage}
+                    onChange={setManualVoltage}
+                    isOptional
+                    width="100%"
+                  />
+                  <TextInput
+                    label="Corrente (A)"
+                    inputMode="decimal"
+                    value={manualCurrent}
+                    onChange={setManualCurrent}
+                    isOptional
+                    width="100%"
+                  />
+                </HStack>
+                <Button label="Salvar medição" variant="primary" type="submit" />
+              </VStack>
+            </form>
+          </Card>
+        </VStack>
+      </Grid>
+    </PageFrame>
+  );
+}

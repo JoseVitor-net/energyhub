@@ -1,0 +1,125 @@
+import type {ReactNode} from 'react';
+import {Layout, LayoutContent, VStack, HStack} from '@astryxdesign/core/Layout';
+import {Heading, Text} from '@astryxdesign/core/Text';
+import {Card} from '@astryxdesign/core/Card';
+import {Badge} from '@astryxdesign/core/Badge';
+import {StatusDot} from '@astryxdesign/core/StatusDot';
+import type {ConnectionStatus, Device} from '../lib/types';
+import {AnimatedNumber, Sparkline} from './charts';
+
+/** Page frame kept from the Astryx dashboard template (Layout + padding 6, gap 6). */
+export function PageFrame({children}: {children: ReactNode}) {
+  return (
+    <Layout
+      height="fill"
+      content={
+        <LayoutContent role="main" padding={6}>
+          <VStack gap={6}>{children}</VStack>
+        </LayoutContent>
+      }
+    />
+  );
+}
+
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <HStack hAlign="between" vAlign="start" gap={4}>
+      <VStack gap={1}>
+        <Heading level={2} accessibilityLevel={1}>
+          {title}
+        </Heading>
+        {description ? (
+          <Text type="body" color="secondary">
+            {description}
+          </Text>
+        ) : null}
+      </VStack>
+      {actions ? <HStack gap={2}>{actions}</HStack> : null}
+    </HStack>
+  );
+}
+
+/** Headline tile — adapted from the dashboard template's MetricCard. */
+export function MetricCard({
+  label,
+  displayValue,
+  numericValue,
+  format,
+  note,
+  sparkline,
+  sparkColor,
+}: {
+  label: string;
+  displayValue?: string;
+  numericValue?: number;
+  format?: (v: number) => string;
+  note?: string;
+  sparkline?: number[];
+  sparkColor?: string;
+}) {
+  return (
+    <Card>
+      <VStack gap={2}>
+        <Heading level={4} accessibilityLevel={3}>
+          {label}
+        </Heading>
+        <Heading level={2} accessibilityLevel={4}>
+          {numericValue !== undefined && format ? (
+            <AnimatedNumber value={numericValue} format={format} />
+          ) : (
+            displayValue
+          )}
+        </Heading>
+        {note ? (
+          <Text type="supporting" color="secondary">
+            {note}
+          </Text>
+        ) : null}
+        {sparkline && sparkline.length > 1 ? (
+          <Sparkline data={sparkline} color={sparkColor} />
+        ) : null}
+      </VStack>
+    </Card>
+  );
+}
+
+export function statusVariant(status: ConnectionStatus): 'success' | 'error' | 'neutral' {
+  if (status === 'online') return 'success';
+  if (status === 'offline') return 'error';
+  return 'neutral';
+}
+
+export function statusLabel(status: ConnectionStatus): string {
+  if (status === 'online') return 'Online';
+  if (status === 'offline') return 'Offline';
+  return 'Desconhecido';
+}
+
+export function DeviceStatus({device}: {device: Device}) {
+  return (
+    <HStack gap={2} vAlign="center">
+      <StatusDot
+        variant={statusVariant(device.connectionStatus)}
+        label={statusLabel(device.connectionStatus)}
+        isPulsing={device.connectionStatus === 'online'}
+      />
+      <Text type="body">{statusLabel(device.connectionStatus)}</Text>
+    </HStack>
+  );
+}
+
+/** Badge = counts/status states only (per Astryx rules). */
+export function SourceBadge({device}: {device: Device}) {
+  if (device.source === 'simulator') {
+    return <Badge label="SIMULADO" variant="cyan" />;
+  }
+  return <Badge label={device.protocol} variant="neutral" />;
+}

@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "astryx": {
+      "commit": "6c2291e9363088d7e43949e05447e88806e26bc7",
+      "computedHash": "2371b28458bf63a85e8fca1f9d06388863cb4bdda3c77e4cfae08042d0a1225f",
+      "skillPath": "plugins/astryx/skills/astryx/SKILL.md",
+      "source": "meta/astryx",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

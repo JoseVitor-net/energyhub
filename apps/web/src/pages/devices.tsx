@@ -1,0 +1,164 @@
+import {useMemo, useState} from 'react';
+import {useNavigate} from 'react-router-dom';
+import {VStack, HStack} from '@astryxdesign/core/Layout';
+import {Text} from '@astryxdesign/core/Text';
+import {Button} from '@astryxdesign/core/Button';
+import {TextInput} from '@astryxdesign/core/TextInput';
+import {Table, proportional, pixel} from '@astryxdesign/core/Table';
+import type {TableColumn} from '@astryxdesign/core/Table';
+import {deleteDevice, useEnergyStore} from '../lib/store';
+import {deviceSamples, energyInWindow, latestByDevice, startOfDay} from '../lib/energy';
+import {fmtKwh, fmtWatts} from '../lib/format';
+import {DeviceStatus, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
+import type {Device} from '../lib/types';
+
+interface DeviceRow extends Record<string, unknown> {
+  id: string;
+  device: Device;
+  name: string;
+  category: string;
+  watts: string;
+  today: string;
+}
+
+export default function DevicesPage() {
+  const {devices, samples, settings} = useEnergyStore();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const latest = latestByDevice(samples);
+  const todayStart = startOfDay(new Date());
+
+  const rows: DeviceRow[] = useMemo(
+    () =>
+      devices
+        .filter(d => {
+          const q = query.trim().toLowerCase();
+          if (!q) return true;
+          return [d.name, d.manufacturer, d.model, d.category, d.externalId]
+            .join(' ')
+            .toLowerCase()
+            .includes(q);
+        })
+        .map(d => {
+          const last = latest.get(d.id);
+          const today = energyInWindow(deviceSamples(samples, d.id), todayStart, new Date(), settings.tariffBrlPerKwh);
+          return {
+            id: d.id,
+            device: d,
+            name: d.name,
+            category: d.category,
+            watts: last ? fmtWatts(last.watts) : '—',
+            today: fmtKwh(today.kwh),
+          };
+        }),
+    [devices, samples, query, settings.tariffBrlPerKwh, latest, todayStart],
+  );
+
+  const columns: TableColumn<DeviceRow>[] = [
+    {
+      key: 'name',
+      header: 'Equipamento',
+      width: proportional(1),
+      renderCell: (item: DeviceRow) => (
+        <VStack gap={0}>
+          <HStack gap={2} vAlign="center">
+            <Button
+              label={item.device.name}
+              variant="ghost"
+              size="sm"
+              onClick={() => navigate(`/equipamentos/${item.device.id}`)}
+            />
+            <SourceBadge device={item.device} />
+          </HStack>
+          <Text type="supporting" color="secondary">
+            {item.device.manufacturer} {item.device.model} · {item.device.externalId}
+          </Text>
+        </VStack>
+      ),
+    },
+    {key: 'category', header: 'Categoria', width: pixel(150)},
+    {
+      key: 'device',
+      header: 'Estado',
+      width: pixel(140),
+      renderCell: (item: DeviceRow) => <DeviceStatus device={item.device} />,
+    },
+    {key: 'watts', header: 'Potência atual', width: pixel(130)},
+    {key: 'today', header: 'Energia hoje', width: pixel(130)},
+    {
+      key: 'id',
+      header: 'Ações',
+      width: pixel(210),
+      renderCell: (item: DeviceRow) =>
+        confirmDeleteId === item.id ? (
+          <HStack gap={2}>
+            <Button
+              label="Confirmar exclusão"
+              variant="destructive"
+              size="sm"
+              onClick={() => {
+                deleteDevice(item.id);
+                setConfirmDeleteId(null);
+              }}
+            />
+            <Button label="Cancelar" variant="ghost" size="sm" onClick={() => setConfirmDeleteId(null)} />
+          </HStack>
+        ) : (
+          <HStack gap={2}>
+            <Button
+              label="Editar"
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate(`/equipamentos/${item.id}/editar`)}
+            />
+            <Button
+              label="Excluir"
+              variant="ghost"
+              size="sm"
+              onClick={() => setConfirmDeleteId(item.id)}
+            />
+          </HStack>
+        ),
+    },
+  ];
+
+  return (
+    <PageFrame>
+      <PageHeader
+        title="Equipamentos"
+        description={`${devices.length} equipamento(s) cadastrado(s). Cadastro manual — a descoberta automática chega numa fase futura.`}
+        actions={
+          <Button
+            label="Novo equipamento"
+            variant="primary"
+            onClick={() => navigate('/equipamentos/novo')}
+          />
+        }
+      />
+      <TextInput
+        label="Buscar equipamento"
+        isLabelHidden
+        placeholder="Buscar por nome, fabricante, modelo ou identificador…"
+        value={query}
+        onChange={value => setQuery(value)}
+        startIcon="search"
+        width="100%"
+      />
+      <Table<DeviceRow>
+        data={rows}
+        columns={columns}
+        idKey="id"
+        density="balanced"
+        dividers="rows"
+        hasHover
+        emptyState={
+          <Text type="body" color="secondary">
+            Nenhum equipamento encontrado. Cadastre o primeiro.
+          </Text>
+        }
+      />
+    </PageFrame>
+  );
+}

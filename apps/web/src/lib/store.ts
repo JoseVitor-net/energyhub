@@ -1,0 +1,164 @@
+import {useSyncExternalStore} from 'react';
+import type {AppState, Device, Settings, TelemetrySample} from './types';
+import {nextLiveSample, seededState} from './simulator';
+import {addDays} from './energy';
+
+const STORAGE_KEY = 'energyhub.v1';
+const MAX_SAMPLES = 60_000;
+
+function loadInitialState(): AppState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as AppState;
+      if (parsed.devices && parsed.samples && parsed.settings) return parsed;
+    }
+  } catch {
+    // corrupted storage -> reseed below
+  }
+  return seededState();
+}
+
+let state: AppState = loadInitialState();
+const listeners = new Set<() => void>();
+
+let persistTimer: number | undefined;
+function schedulePersist() {
+  window.clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(() => {
+    try {
+      // Prune anything older than 35 days so storage stays bounded.
+      const cutoff = addDays(new Date(), -35).toISOString();
+      const pruned: AppState = {
+        ...state,
+        samples: state.samples.filter(s => s.timestamp >= cutoff).slice(-MAX_SAMPLES),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(pruned));
+    } catch {
+      // storage full/unavailable — in-memory state still works
+    }
+  }, 1500);
+}
+
+function emit() {
+  listeners.forEach(l => l());
+  schedulePersist();
+}
+
+export function getState(): AppState {
+  return state;
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useEnergyStore(): AppState {
+  return useSyncExternalStore(subscribe, getState, getState);
+}
+
+/** Idempotent insert: same id OR same (deviceId, timestamp) is ignored. */
+export function addSamples(newSamples: TelemetrySample[]) {
+  if (newSamples.length === 0) return;
+  const ids = new Set(state.samples.map(s => s.id));
+  const keys = new Set(state.samples.map(s => `${s.deviceId}|${s.timestamp}`));
+  const fresh = newSamples.filter(
+    s => !ids.has(s.id) && !keys.has(`${s.deviceId}|${s.timestamp}`),
+  );
+  if (fresh.length === 0) return;
+  const samples = [...state.samples, ...fresh]
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+    .slice(-MAX_SAMPLES);
+  state = {...state, samples};
+  emit();
+}
+
+export function tickSimulator() {
+  if (!state.settings.simulatorEnabled) return;
+  const now = new Date();
+  const samples = state.devices
+    .filter(d => d.source === 'simulator' && d.connectionStatus === 'online')
+    .map(d => nextLiveSample(d, now));
+  addSamples(samples);
+}
+
+export interface DeviceInput {
+  name: string;
+  manufacturer: string;
+  model: string;
+  category: string;
+  externalId: string;
+  protocol: string;
+  source: Device['source'];
+}
+
+export function addDevice(input: DeviceInput): Device {
+  const device: Device = {
+    ...input,
+    id: `dev-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`,
+    connectionStatus: 'unknown',
+    createdAt: new Date().toISOString(),
+  };
+  state = {...state, devices: [...state.devices, device]};
+  emit();
+  return device;
+}
+
+export function updateDevice(id: string, input: DeviceInput) {
+  state = {
+    ...state,
+    devices: state.devices.map(d => (d.id === id ? {...d, ...input} : d)),
+  };
+  emit();
+}
+
+export function deleteDevice(id: string) {
+  state = {
+    ...state,
+    devices: state.devices.filter(d => d.id !== id),
+    samples: state.samples.filter(s => s.deviceId !== id),
+  };
+  emit();
+}
+
+export function setDeviceStatus(id: string, status: Device['connectionStatus']) {
+  state = {
+    ...state,
+    devices: state.devices.map(d => (d.id === id ? {...d, connectionStatus: status} : d)),
+  };
+  emit();
+}
+
+export function addManualReading(
+  deviceId: string,
+  reading: {watts: number; voltageV?: number | null; currentA?: number | null},
+) {
+  const device = state.devices.find(d => d.id === deviceId);
+  if (!device) return;
+  const now = new Date();
+  addSamples([
+    {
+      id: `${deviceId}@${now.toISOString()}@manual`,
+      deviceId,
+      timestamp: now.toISOString(),
+      watts: reading.watts,
+      voltageV: reading.voltageV ?? null,
+      currentA: reading.currentA ?? null,
+      cumulativeKwh: null,
+      source: 'manual',
+      externalId: device.externalId,
+    },
+  ]);
+  setDeviceStatus(deviceId, 'online');
+}
+
+export function updateSettings(patch: Partial<Settings>) {
+  state = {...state, settings: {...state.settings, ...patch}};
+  emit();
+}
+
+export function resetDemo() {
+  state = seededState();
+  emit();
+}

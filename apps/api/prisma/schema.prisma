@@ -1,0 +1,91 @@
+// EnergyHub — PostgreSQL schema (Prisma 7: connection URL lives in prisma7.config.ts)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum DeviceSource {
+  SIMULATOR     @map("simulator")
+  MANUAL        @map("manual")
+  TUYA          @map("tuya")
+  MQTT          @map("mqtt")
+  TASMOTA       @map("tasmota")
+  ESPHOME       @map("esphome")
+  SHELLY        @map("shelly")
+  TAPO          @map("tapo")
+  MIDEA         @map("midea")
+  ZIGBEE        @map("zigbee")
+  MATTER        @map("matter")
+  SNMP          @map("snmp")
+  REST          @map("rest")
+  WINDOWS_AGENT @map("windows-agent")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String?
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  devices      Device[]
+
+  @@map("users")
+}
+
+model Device {
+  id               String            @id @default(cuid())
+  name             String
+  manufacturer     String            @default("")
+  model            String            @default("")
+  category         String            @default("Outros")
+  externalId       String
+  protocol         String            @default("Manual")
+  source           DeviceSource      @default(MANUAL)
+  connectionStatus String            @default("unknown")
+  profile          String?
+  ownerId          String?
+  owner            User?             @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  samples          TelemetrySample[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([externalId])
+  @@index([source])
+  @@map("devices")
+}
+
+model TelemetrySample {
+  id            String       @id @default(cuid())
+  deviceId      String
+  device        Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  timestamp     DateTime
+  watts         Float
+  voltageV      Float?
+  currentA      Float?
+  cumulativeKwh Float?
+  source        DeviceSource @default(REST)
+  externalId    String?
+  createdAt     DateTime     @default(now())
+
+  // Idempotency: the same device cannot record two samples at the same
+  // timestamp from the same source — retries are safe no-ops.
+  @@unique([deviceId, timestamp, source])
+  @@index([deviceId, timestamp])
+  @@map("telemetry_samples")
+}
+
+model Setting {
+  id                   String   @id @default("singleton")
+  tariffBrlPerKwh      Float    @default(0.92)
+  simulatorEnabled     Boolean  @default(true)
+  simulatorIntervalSec Int      @default(5)
+  updatedAt            DateTime @updatedAt
+
+  @@map("settings")
+}
