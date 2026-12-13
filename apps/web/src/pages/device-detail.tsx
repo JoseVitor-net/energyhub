@@ -9,7 +9,10 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {Table, proportional, pixel} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
 import {addManualReading, useEnergyStore} from '../lib/store';
+import {downloadAgentPackage} from '../lib/api';
 import {usePermissions} from '../lib/auth';
+import {Icon} from '@astryxdesign/core/Icon';
+import {ArrowDownTrayIcon} from '@heroicons/react/24/outline';
 import {
   addDays,
   bucketize,
@@ -43,6 +46,8 @@ export default function DeviceDetailPage() {
   const [manualVoltage, setManualVoltage] = useState('');
   const [manualCurrent, setManualCurrent] = useState('');
   const [manualError, setManualError] = useState<string | undefined>(undefined);
+  const [packageError, setPackageError] = useState<string | undefined>(undefined);
+  const [packageBusy, setPackageBusy] = useState(false);
 
   const tariff = settings.tariffBrlPerKwh;
   const now = new Date();
@@ -148,6 +153,27 @@ export default function DeviceDetailPage() {
             <SourceBadge device={device} />
             {canEdit ? (
               <Button
+                label={packageBusy ? 'Gerando pacote…' : 'Baixar agente configurado'}
+                variant="primary"
+                icon={<Icon icon={ArrowDownTrayIcon} size="sm" />}
+                isDisabled={packageBusy}
+                onClick={async () => {
+                  setPackageBusy(true);
+                  setPackageError(undefined);
+                  try {
+                    await downloadAgentPackage(device.id, device.externalId);
+                  } catch (err) {
+                    setPackageError(
+                      err instanceof Error ? err.message : 'Não foi possível gerar o pacote.',
+                    );
+                  } finally {
+                    setPackageBusy(false);
+                  }
+                }}
+              />
+            ) : null}
+            {canEdit ? (
+              <Button
                 label="Editar"
                 variant="secondary"
                 onClick={() => navigate(`/equipamentos/${device.id}/editar`)}
@@ -156,6 +182,12 @@ export default function DeviceDetailPage() {
           </>
         }
       />
+
+      {packageError ? (
+        <Text type="body" color="secondary">
+          Não consegui gerar o pacote do agente: {packageError}
+        </Text>
+      ) : null}
 
       <HStack gap={3} vAlign="center">
         <DeviceStatus device={device} />

@@ -58,6 +58,15 @@ export class TelemetryService {
       },
     });
 
+    // Fresh telemetry means the device is communicating right now (even an AC
+    // in standby still reports its Wi-Fi draw) — never leave it "unknown".
+    if (device.connectionStatus !== 'online') {
+      await this.prisma.device.update({
+        where: { id: device.id },
+        data: { connectionStatus: 'online' },
+      });
+    }
+
     this.gateway.emitTelemetry({
       deviceId: device.id,
       deviceExternalId: device.externalId,

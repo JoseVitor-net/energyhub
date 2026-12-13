@@ -303,6 +303,32 @@ export async function pairMidea(
   }
 }
 
+/**
+ * Download the Windows agent package pre-configured for one device
+ * (exe + seed with the public panel URL and the device identity).
+ * The user only needs to log in inside the agent.
+ */
+export async function downloadAgentPackage(deviceId: string, externalId: string): Promise<void> {
+  const token = localStorage.getItem(TOKEN_KEY);
+  const params = new URLSearchParams({apiUrl: window.location.origin});
+  const res = await fetch(`${API_URL}/devices/${deviceId}/agent-package?${params.toString()}`, {
+    headers: token ? {Authorization: `Bearer ${token}`} : {},
+  });
+  if (!res.ok) {
+    throw new ApiRequestError(await messageFrom(res, 'Não foi possível gerar o pacote do agente.'), res.status);
+  }
+  const blob = await res.blob();
+  const safeId = (externalId || deviceId).replace(/[^\w-]+/g, '-');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `EnergyHubAgent-${safeId}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 /** Subscribe to the API simulator/connector feed. Returns unsubscribe. */
 export async function subscribeApiTelemetry(
   onSample: (sample: ApiTelemetryPayload) => void,

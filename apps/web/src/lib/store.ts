@@ -186,7 +186,39 @@ export interface ApiDeviceLike {
  */
 export function upsertApiDevice(api: ApiDeviceLike): string {
   const existing = state.devices.find(d => d.externalId === api.externalId);
-  if (existing) return existing.id;
+  if (existing) {
+    // Keep the local id (samples are keyed by it) but always sync the fields:
+    // the API is the source of truth, otherwise stale cached values (status,
+    // category typos from older writes) would haunt the panel forever.
+    const synced: Device = {
+      ...existing,
+      name: api.name,
+      manufacturer: api.manufacturer ?? '',
+      model: api.model ?? '',
+      category: api.category ?? 'Outros',
+      subtype: api.subtype ?? undefined,
+      protocol: api.protocol ?? '',
+      source: api.source,
+      connectionStatus: api.connectionStatus ?? 'unknown',
+      profile: api.profile ?? undefined,
+      createdAt: api.createdAt,
+    };
+    const changed =
+      synced.name !== existing.name ||
+      synced.manufacturer !== existing.manufacturer ||
+      synced.model !== existing.model ||
+      synced.category !== existing.category ||
+      synced.subtype !== existing.subtype ||
+      synced.protocol !== existing.protocol ||
+      synced.source !== existing.source ||
+      synced.connectionStatus !== existing.connectionStatus ||
+      synced.profile !== existing.profile;
+    if (changed) {
+      state = {...state, devices: state.devices.map(d => (d.id === existing.id ? synced : d))};
+      emit();
+    }
+    return existing.id;
+  }
   const device: Device = {
     id: `api-${api.id}`,
     name: api.name,

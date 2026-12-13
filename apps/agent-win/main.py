@@ -79,8 +79,30 @@ def default_external_id():
     return f"PC-{host}"
 
 
+SEED_KEYS = ("apiUrl", "deviceId", "externalId", "deviceName", "deviceType")
+
+
+def _seed_path() -> Path:
+    """Per-device config shipped inside the configured download ZIP.
+
+    Placed next to the exe; applied on first run (a saved config in
+    ProgramData always wins afterwards), so the user only has to log in.
+    """
+    base = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+    return base / "energyhub.seed.json"
+
+
 def load_config():
     cfg = dict(DEFAULTS)
+    seed_path = _seed_path()
+    if seed_path.exists():
+        try:
+            seed_data = json.loads(seed_path.read_text(encoding="utf-8"))
+            for key in SEED_KEYS:
+                if seed_data.get(key):
+                    cfg[key] = seed_data[key]
+        except Exception:
+            pass
     if CONFIG_PATH.exists():
         try:
             cfg.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
@@ -108,11 +130,16 @@ def file_log(message):
 
 # ------------------------------------------------------------------ metrics
 
+NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW — never flash a console on the desktop.
+
+
 def _run(cmd, timeout=15):
     # PowerShell/typeperf on pt-BR Windows emit cp1252, not UTF-8.
+    if cmd and str(cmd[0]).lower().endswith("powershell.exe") and "-WindowStyle" not in cmd:
+        cmd = [cmd[0], "-WindowStyle", "Hidden", *cmd[1:]]
     return subprocess.run(
         cmd, capture_output=True, text=True, encoding="cp1252", errors="replace",
-        timeout=timeout, creationflags=0x08000000,
+        timeout=timeout, creationflags=NO_WINDOW,
     )
 
 
@@ -486,7 +513,10 @@ class Runner:
         self.cfg = cfg
         self.log = log
         self.api = Api(cfg, log)
-        self.state = {"lhmAvailable": None, "batteryHistory": [], "onBattery": False, "lastBatteryLogAt": 0}
+        self.state = {
+            "lhmAvailable": None, "batteryHistory": [], "onBattery": False,
+            "lastBatteryLogAt": 0, "displayWatts": None, "powerLabel": "",
+        }
         self.stop_event = threading.Event()
         self.thread = None
 
@@ -533,26 +563,30 @@ class Runner:
         battery_info = None
         charge_w = 0.0
 
-        if is_notebook(cfg):
-            try:
-                battery_info = battery()
-            except Exception:
-                battery_info = None
-            if battery_info and battery_info.get("remainingMwh") is not None:
-                now_ms = int(time.time() * 1000)
-                hist = self.state["batteryHistory"]
-                hist.append({"t": now_ms, **battery_info})
-                self.state["batteryHistory"] = [h for h in hist if now_ms - h["t"] <= 300_000]
-                if not battery_info["powerOnline"]:
-                    if not self.state["onBattery"] or now_ms - self.state["lastBatteryLogAt"] > 120_000:
-                        self.log("Notebook na bateria — sem consumo da rede; nada a enviar.")
-                        self.state["onBattery"] = True
-                        self.state["lastBatteryLogAt"] = now_ms
-                    return
-                self.state["onBattery"] = False
-                slope = battery_slope_watts(self.state["batteryHistory"], now_ms)
-                if slope is not None and slope < 0:
-                    charge_w = abs(slope)
+        # Battery presence decides, not the configured device type: a notebook
+        # misconfigured as "desktop" must still pause on battery (no wall draw
+        # is being consumed, so nothing may be counted/sent).
+        try:
+            battery_info = battery()
+        except Exception:
+            battery_info = None
+        if battery_info and battery_info.get("remainingMwh") is not None:
+            now_ms = int(time.time() * 1000)
+            hist = self.state["batteryHistory"]
+            hist.append({"t": now_ms, **battery_info})
+            self.state["batteryHistory"] = [h for h in hist if now_ms - h["t"] <= 300_000]
+            if not battery_info["powerOnline"]:
+                self.state["onBattery"] = True
+                self.state["displayWatts"] = None
+                self.state["powerLabel"] = "na bateria — telemetria pausada"
+                if now_ms - self.state["lastBatteryLogAt"] > 120_000:
+                    self.log("Notebook na bateria — sem consumo da rede; nada a enviar.")
+                    self.state["lastBatteryLogAt"] = now_ms
+                return
+            self.state["onBattery"] = False
+            slope = battery_slope_watts(self.state["batteryHistory"], now_ms)
+            if slope is not None and slope < 0:
+                charge_w = abs(slope)
 
         lhm = None
         try:
@@ -585,6 +619,8 @@ class Runner:
         gpu_info = ""
         if gpu:
             gpu_info = f" gpu={gpu['powerW']}W" if gpu.get("powerW") is not None else f" gpu={gpu.get('utilPct')}%"
+        self.state["displayWatts"] = watts
+        self.state["powerLabel"] = f"na tomada · {source}"
         if self.api.send(sample):
             flushed = self._spool_flush()
             self.log(f"ok {watts}W [{source}] cpu={round(cpu_pct)}%{bat_pct}{gpu_info}" + (f" (spool: {flushed})" if flushed else ""))
@@ -657,7 +693,7 @@ def install_task_elevated():
 
     rc = ctypes.windll.shell32.ShellExecuteW(
         None, "runas", "powershell.exe",
-        f'-NoProfile -ExecutionPolicy Bypass -File "{helper}"', None, 1,
+        f'-NoProfile -ExecutionPolicy Bypass -File "{helper}"', None, 0,
     )
     if rc <= 32:
         return False
@@ -666,7 +702,7 @@ def install_task_elevated():
         time.sleep(3)
         r = subprocess.run(
             ["schtasks.exe", "/query", "/tn", "EnergyHub Agent"],
-            capture_output=True, text=True, timeout=20,
+            capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW,
         )
         if r.returncode == 0:
             return True
@@ -778,7 +814,10 @@ class AgentApp:
         self.runner = None
         self._mode = None  # None | 'gui' | 'task' | 'runkey'
         self.log_queue = queue.Queue()
+        self._ui_queue = queue.Queue()  # tray callbacks -> Tk thread
+        self._tray = None
         self._build()
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(120, self._poll_log)
         self.root.after(320, lambda: set_dark_titlebar(self.root))
         threading.Thread(target=self._autodetect, daemon=True).start()
@@ -790,6 +829,26 @@ class AgentApp:
         file_log(msg)
 
     def _poll_log(self):
+        # Tray menu actions arrive here, on the Tk thread.
+        try:
+            while True:
+                action = self._ui_queue.get_nowait()
+                if action == "show":
+                    self._show_window()
+                elif action == "toggle":
+                    self._on_power()
+                elif action == "quit":
+                    self._quit_app()
+        except queue.Empty:
+            pass
+        # Live power readout from the runner (watts now + tomada/bateria).
+        if self.runner is not None:
+            if self.runner.state.get("onBattery"):
+                self.var_watts.set("— W")
+            elif self.runner.state.get("displayWatts") is not None:
+                self.var_watts.set(f"{self.runner.state['displayWatts']} W")
+            if self.runner.state.get("powerLabel"):
+                self.var_src.set(self.runner.state["powerLabel"])
         try:
             while True:
                 msg = self.log_queue.get_nowait()
@@ -930,6 +989,11 @@ class AgentApp:
             watts_row, textvariable=self.var_watts, text_color=ACCENT, font=self.f_watts,
             fg_color="transparent",
         ).pack(side="left", padx=(6, 0))
+        self.var_src = self.ctk.StringVar(value="")
+        ctk.CTkLabel(
+            watts_row, textvariable=self.var_src, text_color=SUB, font=self.f_sub,
+            fg_color="transparent",
+        ).pack(side="left", padx=(8, 0))
         self.var_auto_label = self.ctk.StringVar(value="Iniciar com o Windows: ligado")
         ctk.CTkLabel(
             watts_row, textvariable=self.var_auto_label, text_color=SUB, font=self.f_sub,
@@ -1095,7 +1159,7 @@ class AgentApp:
             "email": self.var_email.get().strip(),
             "password": self.var_pass.get(),
             "deviceType": self.var_type.get(),
-            "deviceName": platform.node() or "Meu PC",
+            "deviceName": self.cfg.get("deviceName") or platform.node() or "Meu PC",
             "cpuTdpW": float(self.var_cpu.get().replace(",", ".") or DEFAULTS["cpuTdpW"]),
             "baseWatts": float(self.var_base.get().replace(",", ".") or DEFAULTS["baseWatts"]),
             "monitorCount": int(float(self.var_mon_n.get().replace(",", ".") or 1)),
@@ -1133,6 +1197,18 @@ class AgentApp:
         if not self.cfg["email"] or not self.cfg["password"]:
             self.messagebox.showwarning("EnergyHub Agent", "Informe e-mail e senha da sua conta EnergyHub.")
             return
+        if not self._had_config:
+            install = self.messagebox.askyesno(
+                "EnergyHub Agent",
+                "Instalar para iniciar com o Windows e rodar em segundo plano?\n\n"
+                "Recomendado: ele volta sozinho no boot, fica no canto da barra "
+                "(junto ao relógio) e continua enviando mesmo com a tela bloqueada. "
+                "Você pode parar quando quiser no botão abaixo.",
+            )
+            self.var_auto.set(bool(install))
+            self.var_auto_label.set(
+                "Iniciar com o Windows: ligado" if install else "Iniciar com o Windows: desligado"
+            )
         save_config(self.cfg)
         self.log("conectando...")
 
@@ -1184,7 +1260,7 @@ class AgentApp:
             install_run_key()
             exe, arg = _self_command()
             cmd = [exe, "--service"] if getattr(sys, "frozen", False) else [exe, str(Path(__file__).resolve()), "--service"]
-            subprocess.Popen(cmd, creationflags=0x08000000)
+            subprocess.Popen(cmd, creationflags=NO_WINDOW)
             self.log("instalado: inicia ao fazer logon e ja esta rodando em segundo plano")
             return "runkey"
         except Exception as exc:
@@ -1203,7 +1279,7 @@ class AgentApp:
         if self._mode == "runkey":
             try:
                 pid = int(LOCK_PATH.read_text(encoding="utf-8").strip())
-                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=10)
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=10, creationflags=NO_WINDOW)
             except Exception:
                 pass
             remove_autostart()
@@ -1229,7 +1305,7 @@ class AgentApp:
 
         rc = ctypes.windll.shell32.ShellExecuteW(
             None, "runas", "powershell.exe",
-            f'-NoProfile -ExecutionPolicy Bypass -File "{helper}"', None, 1,
+            f'-NoProfile -ExecutionPolicy Bypass -File "{helper}"', None, 0,
         )
         if rc <= 32:
             return False
@@ -1237,12 +1313,63 @@ class AgentApp:
             time.sleep(3)
             r = subprocess.run(
                 ["schtasks.exe", "/query", "/tn", "EnergyHub Agent"],
-                capture_output=True, text=True, timeout=20,
+                capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW,
             )
             if r.returncode != 0:
                 return True
         return False
 
+    # -- system tray (canto da barra, junto ao relógio) -------------------
+    def _on_close(self):
+        """Closing the window hides it in the tray; the agent keeps running."""
+        if self._ensure_tray():
+            self.root.withdraw()
+            self.log("na bandeja (canto da barra) — clique no ícone para reabrir")
+        else:
+            self.root.destroy()
+
+    def _ensure_tray(self):
+        if self._tray is not None:
+            return True
+        try:
+            import pystray
+            from PIL import Image
+
+            def act(action):
+                return lambda icon, item: self._ui_queue.put(action)
+
+            menu = pystray.Menu(
+                pystray.MenuItem("Abrir painel", act("show"), default=True),
+                pystray.MenuItem("Parar / iniciar transmissão", act("toggle")),
+                pystray.MenuItem("Sair", act("quit")),
+            )
+            base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+            image = Image.open(str(base / "energyhub.ico")).resize((64, 64))
+            self._tray = pystray.Icon(
+                "EnergyHubAgent", image,
+                "EnergyHub Agent — consumo deste PC", menu,
+            )
+            threading.Thread(target=self._tray.run, daemon=True).start()
+            return True
+        except Exception:
+            self._tray = None
+            return False
+
+    def _show_window(self):
+        self.root.deiconify()
+        self.root.lift()
+        try:
+            self.root.focus_force()
+        except Exception:
+            pass
+
+    def _quit_app(self):
+        try:
+            if self._tray is not None:
+                self._tray.stop()
+        except Exception:
+            pass
+        self.root.destroy()
 
 
 # --------------------------------------------------------------------- main
@@ -1274,11 +1401,10 @@ def dry_run():
     state = {}
     cpu_pct, gpu, watts = collect(cfg, state)
     bat = None
-    if is_notebook(cfg):
-        try:
-            bat = battery()
-        except Exception:
-            bat = None
+    try:
+        bat = battery()
+    except Exception:
+        bat = None
     lhm = None
     try:
         probe = {}
@@ -1292,7 +1418,7 @@ def dry_run():
         "battery": bat,
         "lhm": lhm,
         "deviceType": cfg.get("deviceType", "desktop"),
-        "wouldSendToPanel": not (is_notebook(cfg) and bat and not bat["powerOnline"]),
+        "wouldSendToPanel": not (bat and not bat["powerOnline"]),
     }, indent=2, default=str))
 
 

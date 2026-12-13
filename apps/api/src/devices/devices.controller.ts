@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { DevicesService } from './devices.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
@@ -18,6 +19,21 @@ export class DevicesController {
   @Get(':id')
   getById(@Param('id') id: string) {
     return this.devices.getById(id);
+  }
+
+  /** ZIP with the agent exe pre-configured for this device (editor+). */
+  @Get(':id/agent-package')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('admin', 'editor')
+  async agentPackage(
+    @Param('id') id: string,
+    @Query('apiUrl') apiUrl: string,
+    @Res() res: Response,
+  ) {
+    const { filename, data } = await this.devices.buildAgentPackage(id, apiUrl ?? '');
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(data);
   }
 
   @Post()

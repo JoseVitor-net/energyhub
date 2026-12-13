@@ -36,6 +36,10 @@ services:
       SIMULATOR_ENABLED: ${SIMULATOR_ENABLED:-false}
       SIMULATOR_INTERVAL_SEC: ${SIMULATOR_INTERVAL_SEC:-5}
       PORT: "3001"
+      # Exe do agente Windows montado para gerar o pacote configurado por dispositivo.
+      AGENT_EXE_PATH: /agent-dist/EnergyHubAgent.exe
+    volumes:
+      - ./apps/web/public/agent:/agent-dist:ro
     ports:
       - "3001:3001"
     depends_on:

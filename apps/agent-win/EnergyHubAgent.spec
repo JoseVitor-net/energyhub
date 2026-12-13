@@ -6,6 +6,11 @@ binaries = []
 hiddenimports = []
 tmp_ret = collect_all('customtkinter')
 datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
+try:
+    tmp_tray = collect_all('pystray')
+    datas += tmp_tray[0]; binaries += tmp_tray[1]; hiddenimports += tmp_tray[2]
+except Exception:
+    hiddenimports += ['pystray._win32']
 
 
 a = Analysis(

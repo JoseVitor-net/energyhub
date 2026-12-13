@@ -15,8 +15,9 @@ function makeService(existingSample: object | null) {
   };
   const prisma = {
     device: {
-      findUnique: vi.fn().mockResolvedValue({ id: 'dev-1', externalId: 'DEV-1' }),
+      findUnique: vi.fn().mockResolvedValue({ id: 'dev-1', externalId: 'DEV-1', connectionStatus: 'unknown' }),
       findFirst: vi.fn(),
+      update: vi.fn().mockResolvedValue({ id: 'dev-1', connectionStatus: 'online' }),
     },
     telemetrySample: {
       findUnique: vi.fn().mockResolvedValue(existingSample),
@@ -41,6 +42,15 @@ describe('TelemetryService.ingest', () => {
     const result = await service.ingest(dto);
     expect(result.duplicated).toBe(false);
     expect(gateway.emitTelemetry).toHaveBeenCalledOnce();
+  });
+
+  it('marks the device online when fresh telemetry arrives', async () => {
+    const { service, prisma } = makeService(null);
+    await service.ingest(dto);
+    expect(prisma.device.update).toHaveBeenCalledWith({
+      where: { id: 'dev-1' },
+      data: { connectionStatus: 'online' },
+    });
   });
 
   it('is idempotent: a duplicate (device, timestamp, source) returns the existing sample', async () => {
