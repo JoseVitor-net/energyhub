@@ -28,15 +28,18 @@ export function PageFrame({children}: {children: ReactNode}) {
 export function PageHeader({
   title,
   description,
+  eyebrow,
   actions,
 }: {
   title: string;
   description?: string;
+  eyebrow?: string;
   actions?: ReactNode;
 }) {
   return (
-    <HStack hAlign="between" vAlign="start" gap={4}>
+    <HStack hAlign="between" vAlign="start" gap={4} className="eh-page-header">
       <VStack gap={1}>
+        {eyebrow ? <Text className="eh-eyebrow">{eyebrow}</Text> : null}
         <Heading level={2} accessibilityLevel={1}>
           {title}
         </Heading>
@@ -76,15 +79,13 @@ export function MetricCard({
   trendLabel?: string;
 }) {
   return (
-    <Card elevation="low" className="eh-tile">
-      <VStack gap={2}>
-        <HStack hAlign="between" vAlign="center">
-          <Heading level={4} accessibilityLevel={3}>
-            {label}
-          </Heading>
-          {icon}
+    <Card elevation="low" className="eh-tile" padding={4}>
+      <VStack gap={3}>
+        <HStack hAlign="between" vAlign="center" gap={2}>
+          <Text className="eh-eyebrow">{label}</Text>
+          {icon ? <HStack className="eh-metric-icon">{icon}</HStack> : null}
         </HStack>
-        <Heading level={2} accessibilityLevel={4}>
+        <Heading level={2} accessibilityLevel={3}>
           {numericValue !== undefined && format ? (
             <AnimatedNumber value={numericValue} format={format} />
           ) : (

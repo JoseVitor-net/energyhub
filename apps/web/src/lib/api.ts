@@ -1,21 +1,21 @@
 import type {ConnectionStatus, TelemetrySample, TelemetrySource} from './types';
 
 /**
- * API client (NestJS backend). The web app is useless without the API session,
- * so when the panel is opened from another device on the LAN and the build was
- * made with a `localhost` URL, we talk to port 3001 on the same host that
- * served the page.
+ * API client (NestJS backend). The web app is useless without the API session.
+ *
+ * The Docker image serves the panel and proxies the API on the same origin
+ * (see apps/web/nginx.conf), so the same public address works on the LAN, on a
+ * VPS and behind a Cloudflare/Tailscale tunnel. The Vite dev server has no
+ * proxy, so it talks to port 3001 directly. `VITE_API_URL` overrides both when
+ * the API deliberately lives on another host.
  */
-const CONFIGURED_API_URL = import.meta.env.VITE_API_URL as string | undefined;
+const CONFIGURED_API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
 
 function resolveApiUrl(): string {
-  const host = window.location.hostname;
-  const localPage = host === 'localhost' || host === '127.0.0.1';
-  const localApi = CONFIGURED_API_URL
-    ? /localhost|127\.0\.0\.1/.test(CONFIGURED_API_URL)
-    : true;
-  if (CONFIGURED_API_URL && (localPage || !localApi)) return CONFIGURED_API_URL;
-  return `${window.location.protocol}//${host}:3001`;
+  if (CONFIGURED_API_URL) return CONFIGURED_API_URL;
+  const {protocol, hostname, port, origin} = window.location;
+  if (port === '5173' || port === '4173') return `${protocol}//${hostname}:3001`;
+  return origin;
 }
 
 export const API_URL: string = resolveApiUrl();

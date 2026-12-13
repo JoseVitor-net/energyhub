@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EnergyHub">
+  <defs>
+    <linearGradient id="eh-tile" x1="54" y1="18" x2="458" y2="494" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1A261D"/>
+      <stop offset="1" stop-color="#060907"/>
+    </linearGradient>
+    <linearGradient id="eh-bolt" x1="283" y1="44" x2="222" y2="466" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E0FF8C"/>
+      <stop offset=".45" stop-color="#B7F84A"/>
+      <stop offset="1" stop-color="#4FCC25"/>
+    </linearGradient>
+    <radialGradient id="eh-glow" cx="0" cy="0" r="1" gradientTransform="translate(256 244) rotate(90) scale(214)">
+      <stop stop-color="#8CF23F" stop-opacity=".34"/>
+      <stop offset="1" stop-color="#8CF23F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="10" y="10" width="492" height="492" rx="122" fill="url(#eh-tile)" stroke="#2C4438" stroke-width="4"/>
+  <rect x="17" y="17" width="478" height="478" rx="115" fill="none" stroke="#B7F84A" stroke-opacity=".07" stroke-width="2"/>
+  <circle cx="256" cy="256" r="178" fill="#192717"/>
+  <circle cx="256" cy="246" r="208" fill="url(#eh-glow)"/>
+  <path d="M313 44 276 216h95l-43 65-131 185 38-185h-88z" fill="url(#eh-bolt)"/>
+</svg>

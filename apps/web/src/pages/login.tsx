@@ -1,17 +1,27 @@
 import {useEffect, useState} from 'react';
 import {Navigate, useNavigate} from 'react-router-dom';
 import {VStack, HStack} from '@astryxdesign/core/Layout';
+import {Grid} from '@astryxdesign/core/Grid';
 import {Heading, Text} from '@astryxdesign/core/Text';
 import {Card} from '@astryxdesign/core/Card';
 import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Badge} from '@astryxdesign/core/Badge';
 import {Icon} from '@astryxdesign/core/Icon';
-import {NavIcon} from '@astryxdesign/core/NavIcon';
-import {BoltIcon} from '@heroicons/react/24/outline';
+import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {
+  ArrowRightIcon,
+  BoltIcon,
+  CpuChipIcon,
+  EnvelopeIcon,
+  ExclamationTriangleIcon,
+  LockClosedIcon,
+  ServerStackIcon,
+  ShieldCheckIcon,
+  UserIcon,
+} from '@heroicons/react/24/outline';
 import {apiAuthStatus, apiLogin, apiRegister} from '../lib/api';
 import {saveSession, useSession} from '../lib/auth';
-import {PageFrame} from '../components/widgets';
+import {BrandMark} from '../components/brand';
 
 type Mode = 'loading' | 'login' | 'setup' | 'offline';
 
@@ -42,6 +52,8 @@ export default function LoginPage() {
 
   if (session) return <Navigate to="/" replace />;
 
+  const isSetup = mode === 'setup';
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(undefined);
@@ -49,7 +61,7 @@ export default function LoginPage() {
       setError('Informe e-mail e senha.');
       return;
     }
-    if (mode === 'setup') {
+    if (isSetup) {
       if (password.length < 8) {
         setError('A senha precisa ter pelo menos 8 caracteres.');
         return;
@@ -61,10 +73,9 @@ export default function LoginPage() {
     }
     setBusy(true);
     try {
-      const result =
-        mode === 'setup'
-          ? await apiRegister(email.trim(), password, name.trim() || undefined)
-          : await apiLogin(email.trim(), password);
+      const result = isSetup
+        ? await apiRegister(email.trim(), password, name.trim() || undefined)
+        : await apiLogin(email.trim(), password);
       if (!result.ok) {
         setError(result.message);
         return;
@@ -77,52 +88,148 @@ export default function LoginPage() {
   };
 
   return (
-    <PageFrame>
-      <VStack hAlign="center">
-        <Card maxWidth={460} className="eh-hero">
-          <form onSubmit={submit}>
-            <VStack gap={5}>
-              <VStack gap={2} align="center">
-                <VStack className="eh-breathe">
-                  <NavIcon icon={<Icon icon={BoltIcon} size="md" />} />
-                </VStack>
-                <Heading level={2} accessibilityLevel={1}>
-                  {mode === 'setup' ? 'Criar o administrador' : 'Entrar no EnergyHub'}
-                </Heading>
-                <Text type="body" color="secondary">
-                  {mode === 'setup'
-                    ? 'Primeiro acesso: esta conta será a administradora do painel e poderá criar as demais.'
-                    : 'Acesse sua central de energia com o e-mail e a senha cadastrados pelo administrador.'}
+    <VStack
+      minHeight="100dvh"
+      hAlign="center"
+      justify="center"
+      padding={4}
+      gap={4}
+      className="eh-auth-shell"
+    >
+      <Card padding={0} width="100%" maxWidth={1080} className="eh-auth-card">
+        <Grid columns={{minWidth: 430, max: 2, repeat: 'fit'}} gap={0}>
+          <VStack className="eh-auth-brand" gap={8} padding={8} justify="between">
+            <HStack gap={3} vAlign="center">
+              <BrandMark size={44} />
+              <VStack gap={0}>
+                <Text className="eh-wordmark">ENERGYHUB</Text>
+                <Text type="supporting" color="secondary" className="eh-wordmark-sub">
+                  Energy Intelligence
                 </Text>
               </VStack>
+            </HStack>
 
-              {mode === 'loading' ? (
+            <VStack gap={6} hAlign="center">
+              <VStack className="eh-orbit">
+                <BrandMark size={112} glow />
+              </VStack>
+              <VStack gap={2} align="center" width="100%">
+                <Text className="eh-eyebrow">Dark energy intelligence</Text>
+                <Heading level={2} type="display-2" className="eh-auth-title">
+                  A energia da casa inteira, num só painel.
+                </Heading>
                 <Text type="body" color="secondary">
-                  Verificando o servidor…
+                  Potência, consumo e custo em tempo real — com os dados reais
+                  dos seus equipamentos, sem simulação.
                 </Text>
-              ) : null}
+              </VStack>
+            </VStack>
 
-              {mode === 'offline' ? (
-                <VStack gap={3}>
-                  <Badge label="API indisponível" variant="warning" />
-                  <Text type="body" color="secondary">
-                    O login é feito pelo servidor EnergyHub. Ligue a API
-                    (`docker compose up`) e tente novamente.
+            <VStack gap={3}>
+              <HStack gap={3} vAlign="center" className="eh-feature">
+                <HStack className="eh-feature-icon">
+                  <Icon icon={BoltIcon} size="sm" />
+                </HStack>
+                <VStack gap={0}>
+                  <Text type="body" weight="semibold">
+                    Tempo real de verdade
                   </Text>
-                  <Button label="Tentar de novo" variant="secondary" onClick={() => void checkServer()} />
+                  <Text type="supporting" color="secondary">
+                    Agente Windows, MQTT e Midea no mesmo painel.
+                  </Text>
                 </VStack>
-              ) : null}
+              </HStack>
+              <HStack gap={3} vAlign="center" className="eh-feature">
+                <HStack className="eh-feature-icon">
+                  <Icon icon={ShieldCheckIcon} size="sm" />
+                </HStack>
+                <VStack gap={0}>
+                  <Text type="body" weight="semibold">
+                    Acesso por perfil
+                  </Text>
+                  <Text type="supporting" color="secondary">
+                    Administrador, Editor e Leitor com permissões reais na API.
+                  </Text>
+                </VStack>
+              </HStack>
+              <HStack gap={3} vAlign="center" className="eh-feature">
+                <HStack className="eh-feature-icon">
+                  <Icon icon={ServerStackIcon} size="sm" />
+                </HStack>
+                <VStack gap={0}>
+                  <Text type="body" weight="semibold">
+                    Os dados ficam com você
+                  </Text>
+                  <Text type="supporting" color="secondary">
+                    Painel local ou no seu servidor, acessível de qualquer lugar.
+                  </Text>
+                </VStack>
+              </HStack>
+            </VStack>
+          </VStack>
 
-              {mode === 'setup' || mode === 'login' ? (
+          <VStack className="eh-auth-form" gap={6} padding={8} justify="center">
+            <VStack gap={1}>
+              <Text className="eh-eyebrow">
+                {isSetup ? 'Primeiro acesso' : 'Bem-vindo de volta'}
+              </Text>
+              <Heading level={2} accessibilityLevel={1}>
+                {isSetup ? 'Criar o administrador' : 'Entrar no EnergyHub'}
+              </Heading>
+              <Text type="body" color="secondary">
+                {isSetup
+                  ? 'Esta primeira conta administra o painel e cria as demais. Depois, o cadastro fica fechado.'
+                  : 'Use o e-mail e a senha da sua conta EnergyHub para abrir a central de energia.'}
+              </Text>
+            </VStack>
+
+            {mode === 'loading' ? (
+              <VStack gap={2}>
+                <HStack gap={2} vAlign="center">
+                  <StatusDot variant="neutral" label="Verificando servidor" isPulsing />
+                  <Text type="body" color="secondary">
+                    Verificando o servidor…
+                  </Text>
+                </HStack>
+                <HStack height={36} width="100%" className="eh-skeleton" />
+              </VStack>
+            ) : null}
+
+            {mode === 'offline' ? (
+              <VStack gap={3} padding={4} className="eh-form-error">
+                <HStack gap={2} vAlign="center">
+                  <Icon icon={ExclamationTriangleIcon} size="sm" color="warning" />
+                  <Text type="body" weight="semibold">
+                    Servidor indisponível
+                  </Text>
+                </HStack>
+                <Text type="supporting" color="secondary">
+                  O login acontece no servidor EnergyHub. Ligue a API
+                  (`docker compose up`) — ou confira o endereço público
+                  configurado — e tente novamente.
+                </Text>
+                <HStack>
+                  <Button
+                    label="Tentar de novo"
+                    variant="secondary"
+                    onClick={() => void checkServer()}
+                  />
+                </HStack>
+              </VStack>
+            ) : null}
+
+            {isSetup || mode === 'login' ? (
+              <form onSubmit={submit}>
                 <VStack gap={4}>
-                  {mode === 'setup' ? (
+                  {isSetup ? (
                     <TextInput
                       label="Nome"
-                      placeholder="Seu nome"
+                      placeholder="Como devemos chamar você?"
                       value={name}
                       onChange={setName}
                       isOptional
                       autoComplete="name"
+                      startIcon={<Icon icon={UserIcon} size="sm" />}
                       width="100%"
                     />
                   ) : null}
@@ -137,25 +244,28 @@ export default function LoginPage() {
                     }}
                     isRequired
                     autoComplete="email"
+                    startIcon={<Icon icon={EnvelopeIcon} size="sm" />}
                     width="100%"
                   />
                   <TextInput
                     label="Senha"
                     type="password"
-                    placeholder={mode === 'setup' ? 'Mínimo de 8 caracteres' : undefined}
+                    placeholder={isSetup ? 'Mínimo de 8 caracteres' : undefined}
                     value={password}
                     onChange={value => {
                       setPassword(value);
                       setError(undefined);
                     }}
                     isRequired
-                    autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
+                    autoComplete={isSetup ? 'new-password' : 'current-password'}
+                    startIcon={<Icon icon={LockClosedIcon} size="sm" />}
                     width="100%"
                   />
-                  {mode === 'setup' ? (
+                  {isSetup ? (
                     <TextInput
                       label="Confirmar senha"
                       type="password"
+                      placeholder="Repita a senha"
                       value={confirm}
                       onChange={value => {
                         setConfirm(value);
@@ -163,41 +273,61 @@ export default function LoginPage() {
                       }}
                       isRequired
                       autoComplete="new-password"
+                      startIcon={<Icon icon={LockClosedIcon} size="sm" />}
                       width="100%"
                     />
                   ) : null}
+
+                  {error ? (
+                    <HStack gap={2} vAlign="center" padding={3} className="eh-form-error">
+                      <Icon icon={ExclamationTriangleIcon} size="sm" color="error" />
+                      <Text type="supporting">{error}</Text>
+                    </HStack>
+                  ) : null}
+
+                  <Button
+                    label={isSetup ? 'Criar administrador e entrar' : 'Entrar'}
+                    variant="primary"
+                    type="submit"
+                    isLoading={busy}
+                    width="100%"
+                    endContent={<Icon icon={ArrowRightIcon} size="sm" />}
+                  />
                 </VStack>
-              ) : null}
+              </form>
+            ) : null}
 
-              {error ? (
-                <Badge label={error} variant="error" />
-              ) : null}
-
-              {mode === 'setup' || mode === 'login' ? (
-                <Button
-                  label={mode === 'setup' ? 'Criar administrador e entrar' : 'Entrar'}
-                  variant="primary"
-                  type="submit"
-                  isLoading={busy}
-                  width="100%"
+            <VStack gap={2} className="eh-auth-note">
+              <HStack gap={2} vAlign="center">
+                <StatusDot
+                  variant={mode === 'offline' ? 'error' : 'success'}
+                  label={mode === 'offline' ? 'API indisponível' : 'Servidor conectado'}
+                  isPulsing={mode !== 'offline' && mode !== 'loading'}
                 />
-              ) : null}
-
-              {mode === 'setup' ? (
                 <Text type="supporting" color="secondary">
-                  Só o primeiro acesso cria conta. Depois disso, apenas o
-                  administrador cadastra novos usuários em Usuários.
+                  {mode === 'offline' ? 'API indisponível' : 'Servidor conectado'}
+                </Text>
+              </HStack>
+              <HStack gap={2} vAlign="center">
+                <Icon icon={CpuChipIcon} size="xsm" />
+                <Text type="supporting" color="secondary">
+                  Sessão protegida por JWT · o perfil vale na hora, direto no servidor.
+                </Text>
+              </HStack>
+              {isSetup ? (
+                <Text type="supporting" color="secondary">
+                  Só o primeiro acesso cria conta. Depois, as contas são criadas
+                  pelo administrador em Usuários e permissões.
                 </Text>
               ) : null}
             </VStack>
-          </form>
-        </Card>
-        <HStack gap={2} vAlign="center">
-          <Text type="supporting" color="secondary">
-            ENERGYHUB · DARK ENERGY INTELLIGENCE
-          </Text>
-        </HStack>
-      </VStack>
-    </PageFrame>
+          </VStack>
+        </Grid>
+      </Card>
+
+      <Text type="supporting" color="secondary">
+        ENERGYHUB · ENERGY INTELLIGENCE · dados reais, sem simulação
+      </Text>
+    </VStack>
   );
 }

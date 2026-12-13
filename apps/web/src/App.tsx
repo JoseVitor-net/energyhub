@@ -4,17 +4,12 @@ import {AppShell} from '@astryxdesign/core/AppShell';
 import {SideNav, SideNavHeading, SideNavItem, SideNavSection} from '@astryxdesign/core/SideNav';
 import {TopNav} from '@astryxdesign/core/TopNav';
 import {VStack, HStack} from '@astryxdesign/core/Layout';
-import {Text} from '@astryxdesign/core/Text';
+import {Text, Heading} from '@astryxdesign/core/Text';
 import {Badge} from '@astryxdesign/core/Badge';
 import {Button} from '@astryxdesign/core/Button';
 import {Icon} from '@astryxdesign/core/Icon';
 import {StatusDot} from '@astryxdesign/core/StatusDot';
-import {Center} from '@astryxdesign/core/Center';
-import {Spinner} from '@astryxdesign/core/Spinner';
-import {NavIcon} from '@astryxdesign/core/NavIcon';
-import {Banner} from '@astryxdesign/core/Banner';
-import {ProgressBar} from '@astryxdesign/core/ProgressBar';
-import {Heading} from '@astryxdesign/core/Text';
+import {Avatar} from '@astryxdesign/core/Avatar';
 import {
   ArrowRightOnRectangleIcon,
   BoltIcon,
@@ -43,42 +38,47 @@ import {
   updateSessionUser,
   useSession,
 } from './lib/auth';
-import {fmtBrl} from './lib/format';
-import {fmtWatts} from './lib/format';
+import {fmtBrl, fmtWatts} from './lib/format';
 import {currentTotalWatts} from './lib/energy';
+import {BrandMark} from './components/brand';
 
 const NAV_ITEMS = [
   {path: '/', label: 'Visão geral', icon: HomeIcon},
-  {path: '/monitoramento', label: 'Monitoramento energético', icon: BoltIcon},
+  {path: '/monitoramento', label: 'Monitoramento', icon: BoltIcon},
   {path: '/equipamentos', label: 'Equipamentos', icon: CpuChipIcon},
   {path: '/historico', label: 'Histórico', icon: ClockIcon},
   {path: '/relatorios', label: 'Relatórios', icon: DocumentChartBarIcon},
   {path: '/configuracoes', label: 'Configurações', icon: Cog6ToothIcon},
 ];
 
+function pageTitle(pathname: string): string {
+  if (pathname.startsWith('/usuarios')) return 'Usuários e permissões';
+  if (pathname.startsWith('/equipamentos/novo')) return 'Novo equipamento';
+  if (pathname.startsWith('/equipamentos/')) return 'Detalhes do equipamento';
+  return (
+    NAV_ITEMS.find(item => item.path !== '/' && pathname.startsWith(item.path))?.label ??
+    'Visão geral'
+  );
+}
+
 export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const {devices, samples, settings} = useEnergyStore();
   const session = useSession();
-  // Branded opening: short animated splash (skipped for reduced-motion users).
+  // Branded opening: a short animated splash, once per browser session and
+  // skipped entirely for reduced-motion users.
   const [intro, setIntro] = useState(
     () =>
       typeof window !== 'undefined' &&
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      window.sessionStorage.getItem('energyhub.introSeen') !== '1',
   );
-  const [introProgress, setIntroProgress] = useState(0);
   useEffect(() => {
     if (!intro) return;
-    const started = Date.now();
-    const iv = window.setInterval(() => {
-      setIntroProgress(Math.min(100, ((Date.now() - started) / 1550) * 100));
-    }, 30);
-    const to = window.setTimeout(() => setIntro(false), 1650);
-    return () => {
-      window.clearInterval(iv);
-      window.clearTimeout(to);
-    };
+    window.sessionStorage.setItem('energyhub.introSeen', '1');
+    const to = window.setTimeout(() => setIntro(false), 1350);
+    return () => window.clearTimeout(to);
   }, [intro]);
 
   // Keep the session honest: an expired/revoked token sends the user back to
@@ -184,49 +184,42 @@ export default function App() {
 
   if (intro) {
     return (
-      <Center height="100dvh">
-        <VStack gap={4} align="center" className="eh-enter">
-          <VStack className="eh-pulse-ring">
-            <NavIcon icon={<Icon icon={BoltIcon} size="lg" />} />
-          </VStack>
-          <VStack gap={1} align="center">
-            <Heading level={1}>ENERGYHUB</Heading>
-            <Text type="supporting" color="secondary">
-              DARK ENERGY INTELLIGENCE
-            </Text>
-          </VStack>
-          <VStack width={240}>
-            <ProgressBar value={introProgress} max={100} label="Carregando" isLabelHidden />
-          </VStack>
-          <Spinner size="md" label="Inicializando sua central de energia" />
+      <VStack
+        minHeight="100dvh"
+        hAlign="center"
+        justify="center"
+        gap={5}
+        className="eh-splash"
+      >
+        <BrandMark size={96} glow className="eh-splash-mark" />
+        <VStack gap={1} align="center">
+          <Heading level={1} className="eh-splash-word">
+            ENERGYHUB
+          </Heading>
+          <Text type="supporting" color="secondary">
+            ENERGY INTELLIGENCE
+          </Text>
         </VStack>
-      </Center>
+        <VStack className="eh-splash-bar" />
+        <Text type="supporting" color="secondary">
+          Conectando à sua central de energia
+        </Text>
+      </VStack>
     );
   }
 
   const totalWattsNow = currentTotalWatts(samples);
+  const currentTitle = pageTitle(location.pathname);
 
   return (
     <AppShell
-      banner={
-        devices.length > 0 ? (
-          <Banner
-            status="success"
-            container="section"
-            isDismissable
-            dismissLabel="Fechar aviso"
-            title={`Telemetria ao vivo — ${fmtWatts(totalWattsNow)} em ${onlineCount} de ${devices.length} equipamentos`}
-            description={`Tarifa ${fmtBrl(settings.tariffBrlPerKwh)}/kWh · dados reais dos seus dispositivos, em tempo real`}
-          />
-        ) : undefined
-      }
       sideNav={
         <SideNav
           header={
             <SideNavHeading
-              superheading="DARK ENERGY INTELLIGENCE"
+              superheading="ENERGY INTELLIGENCE"
               heading="ENERGYHUB"
-              icon={<NavIcon icon={<Icon icon={BoltIcon} size="md" />} />}
+              icon={<BrandMark size={34} />}
               headingHref="/"
             />
           }
@@ -238,17 +231,17 @@ export default function App() {
                   label={`${onlineCount} equipamentos online`}
                   isPulsing={onlineCount > 0}
                 />
-                <Text type="supporting" color="secondary">
-                  {onlineCount}/{devices.length} online · {fmtBrl(settings.tariffBrlPerKwh)}/kWh
+                <Text type="supporting">
+                  {onlineCount}/{devices.length} online
                 </Text>
               </HStack>
               <Text type="supporting" color="secondary">
-                Dados reais dos seus dispositivos
+                Tarifa {fmtBrl(settings.tariffBrlPerKwh)}/kWh · dados reais
               </Text>
             </VStack>
           }
         >
-          <SideNavSection title="Monitoramento" isHeaderHidden>
+          <SideNavSection title="Painel">
             {NAV_ITEMS.map(item => (
               <SideNavItem
                 key={item.path}
@@ -278,22 +271,42 @@ export default function App() {
       }
       topNav={
         <TopNav
+          startContent={
+            <HStack gap={2} vAlign="center">
+              <Text type="supporting" color="secondary">
+                EnergyHub
+              </Text>
+              <Text type="supporting" color="secondary">
+                /
+              </Text>
+              <Text type="body" weight="semibold">
+                {currentTitle}
+              </Text>
+            </HStack>
+          }
           endContent={
             <HStack gap={3} vAlign="center">
-              <Text type="supporting" color="secondary">
-                {devices.length > 0 ? 'Tempo real' : 'Nenhum equipamento ainda'}
-              </Text>
-              <Badge
-                label={ROLE_LABEL[session.role]}
-                variant={session.role === 'admin' ? 'success' : 'neutral'}
-              />
-              <Text type="supporting" color="secondary">
-                {session.name}
-              </Text>
+              <HStack gap={2} vAlign="center" className="eh-live-pill">
+                <Text type="supporting">
+                  {devices.length > 0 ? fmtWatts(totalWattsNow) : 'Sem dados'}
+                </Text>
+              </HStack>
+              <HStack gap={2} vAlign="center" className="eh-topbar-user">
+                <Avatar name={session.name || session.email} size="sm" />
+                <VStack gap={0}>
+                  <Text type="supporting" weight="semibold">
+                    {session.name}
+                  </Text>
+                  <Text type="supporting" color="secondary">
+                    {ROLE_LABEL[session.role]}
+                  </Text>
+                </VStack>
+              </HStack>
               <Button
                 label="Sair"
                 variant="ghost"
                 size="sm"
+                isIconOnly
                 icon={<Icon icon={ArrowRightOnRectangleIcon} size="sm" />}
                 onClick={() => {
                   logout();

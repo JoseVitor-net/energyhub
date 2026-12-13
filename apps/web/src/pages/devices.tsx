@@ -2,7 +2,8 @@ import {useMemo, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {VStack, HStack} from '@astryxdesign/core/Layout';
 import {Grid} from '@astryxdesign/core/Grid';
-import {Text} from '@astryxdesign/core/Text';
+import {Heading, Text} from '@astryxdesign/core/Text';
+import {Card} from '@astryxdesign/core/Card';
 import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {Table, proportional, pixel} from '@astryxdesign/core/Table';
@@ -12,6 +13,7 @@ import {usePermissions} from '../lib/auth';
 import {deviceSamples, energyInWindow, latestByDevice, startOfDay} from '../lib/energy';
 import {fmtKwh, fmtWatts} from '../lib/format';
 import {DeviceStatus, MetricCard, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
+import {BrandMark} from '../components/brand';
 import type {Device} from '../lib/types';
 
 interface DeviceRow extends Record<string, unknown> {
@@ -133,6 +135,7 @@ export default function DevicesPage() {
   return (
     <PageFrame>
       <PageHeader
+        eyebrow="Inventário"
         title="Equipamentos"
         description={`${devices.length} equipamento(s) cadastrado(s). Cadastro manual — a descoberta automática chega numa fase futura.`}
         actions={
@@ -170,19 +173,48 @@ export default function DevicesPage() {
           displayValue={String(devices.filter(d => deviceSamples(samples, d.id).some(s => new Date(s.timestamp) >= todayStart)).length)}
         />
       </Grid>
-      <Table<DeviceRow>
-        data={rows}
-        columns={columns}
-        idKey="id"
-        density="balanced"
-        dividers="rows"
-        hasHover
-        emptyState={
-          <Text type="body" color="secondary">
-            Nenhum equipamento encontrado. Cadastre o primeiro.
-          </Text>
-        }
-      />
+      <Card padding={6}>
+        <VStack gap={4}>
+          <HStack hAlign="between" vAlign="center">
+            <VStack gap={1}>
+              <Text className="eh-eyebrow">Todos os equipamentos</Text>
+              <Heading level={4} accessibilityLevel={2}>
+                {rows.length} encontrado(s)
+              </Heading>
+            </VStack>
+            <Text type="supporting" color="secondary">
+              Dados reais dos conectores ativos
+            </Text>
+          </HStack>
+          {rows.length === 0 ? (
+            <VStack gap={3} padding={6} className="eh-empty">
+              <BrandMark size={44} glow />
+              <Text type="body" color="secondary">
+                Nenhum equipamento encontrado. Cadastre o primeiro para começar
+                a receber telemetria real.
+              </Text>
+              {canEdit ? (
+                <HStack>
+                  <Button
+                    label="Adicionar equipamento"
+                    variant="primary"
+                    onClick={() => navigate('/equipamentos/novo')}
+                  />
+                </HStack>
+              ) : null}
+            </VStack>
+          ) : (
+            <Table<DeviceRow>
+              data={rows}
+              columns={columns}
+              idKey="id"
+              density="balanced"
+              dividers="rows"
+              hasHover
+            />
+          )}
+        </VStack>
+      </Card>
     </PageFrame>
   );
 }

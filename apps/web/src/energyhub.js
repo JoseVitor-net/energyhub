@@ -91,7 +91,7 @@ export const energyhubTheme = {
     "--_astryx-pre-tempo-duration-slow-min": "525ms",
     "--_astryx-pre-tempo-duration-slow": "700ms",
     "--_astryx-pre-tempo-duration-slow-max": "935ms",
-    "--_astryx-motion-tempo": "0.9",
+    "--_astryx-motion-tempo": "0.85",
     "--font-family-body": "Figtree, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif",
     "--font-family-heading": "Figtree, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif",
     "--font-family-code": "ui-monospace, \"SF Mono\", Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace",
@@ -114,24 +114,24 @@ export const energyhubTheme = {
     "--color-syntax-diff-header": "transparent",
     "--color-syntax-added-marker": "var(--color-syntax-punctuation)",
     "--color-syntax-removed-marker": "var(--color-syntax-punctuation)",
-    "--color-background-surface": "light-dark(#FFFFFF, #101614)",
-    "--color-background-body": "light-dark(#EDF2EE, #0A0D0C)",
-    "--color-background-card": "light-dark(#FFFFFF, #141B19)",
-    "--color-background-popover": "light-dark(#ffffff, #1b1b1b)",
-    "--color-background-muted": "light-dark(#0B7A430D, #2BE08014)",
-    "--color-accent": "light-dark(#0B7A43, #2BE080)",
-    "--color-accent-muted": "light-dark(#0B7A4326, #2BE08033)",
+    "--color-background-surface": "light-dark(#FFFFFF, #0D1310)",
+    "--color-background-body": "light-dark(#EDF2EE, #070A08)",
+    "--color-background-card": "light-dark(#FFFFFF, #121A16)",
+    "--color-background-popover": "light-dark(#FFFFFF, #151E19)",
+    "--color-background-muted": "light-dark(#4D7C0F0D, #B7F84A12)",
+    "--color-accent": "light-dark(#4D7C0F, #B7F84A)",
+    "--color-accent-muted": "light-dark(#4D7C0F26, #B7F84A21)",
     "--color-neutral": "light-dark(#0000000F, #ffffff1A)",
     "--color-overlay": "light-dark(#00000080, #000000CC)",
     "--color-overlay-hover": "light-dark(#0000000D, #ffffff0D)",
     "--color-overlay-pressed": "light-dark(#0000001A, #ffffff1A)",
-    "--color-text-primary": "light-dark(#0C1A14, #E9F6EF)",
-    "--color-text-secondary": "light-dark(#446052, #9FB8AC)",
+    "--color-text-primary": "light-dark(#0C1A14, #F0FAF2)",
+    "--color-text-secondary": "light-dark(#446052, #9CB6A7)",
     "--color-text-disabled": "light-dark(#919191, #525252)",
-    "--color-text-accent": "light-dark(#0B7A43, #2BE080)",
+    "--color-text-accent": "light-dark(#3F6212, #CCFA72)",
     "--color-on-dark": "#ffffff",
     "--color-on-light": "#111111",
-    "--color-on-accent": "light-dark(#FFFFFF, #04150B)",
+    "--color-on-accent": "light-dark(#FFFFFF, #0A1206)",
     "--color-on-success": "light-dark(#ffffff, #111111)",
     "--color-on-error": "light-dark(#ffffff, #111111)",
     "--color-on-warning": "#111111",
@@ -146,7 +146,7 @@ export const energyhubTheme = {
     "--color-on-success-muted": "light-dark(#00490b, #90ca90)",
     "--color-on-warning-muted": "light-dark(#4b3900, #eec448)",
     "--color-on-error-muted": "light-dark(#76000c, #ffaea7)",
-    "--color-icon-accent": "light-dark(#0B7A43, #2BE080)",
+    "--color-icon-accent": "light-dark(#4D7C0F, #B7F84A)",
     "--color-icon-primary": "light-dark(#000000, #ffffff)",
     "--color-icon-secondary": "light-dark(#6a6a6a, #9e9e9e)",
     "--color-icon-disabled": "light-dark(#919191, #525252)",
@@ -156,9 +156,9 @@ export const energyhubTheme = {
     "--color-success-muted": "light-dark(#bce0bb, #90ca903D)",
     "--color-error-muted": "light-dark(#ffc4be, #ff98903D)",
     "--color-warning-muted": "light-dark(#fae19e, #e2b6233D)",
-    "--color-border": "light-dark(#0B7A4326, #2BE0801F)",
-    "--color-border-emphasized": "light-dark(#B9CCC2, #2A3A35)",
-    "--color-border-control": "light-dark(#6E857A, #4A6158)",
+    "--color-border": "light-dark(#4D7C0F26, #B7F84A1C)",
+    "--color-border-emphasized": "light-dark(#B9CCC2, #30443A)",
+    "--color-border-control": "light-dark(#6E857A, #3F5A4C)",
     "--color-skeleton": "light-dark(#d4d4d4, #525252)",
     "--color-shadow": "light-dark(#0000001A, #0000004D)",
     "--color-tint-hover": "light-dark(#000000, #ffffff)",
@@ -209,9 +209,9 @@ export const energyhubTheme = {
     "--radius-page": "2.25rem",
     "--radius-chat": "28px",
     "--radius-full": "9999px",
-    "--shadow-low": "0 1px 2px light-dark(#0C1A140F, #00000066), 0 6px 20px light-dark(#0C1A140A, #0000004D)",
-    "--shadow-med": "0 6px 24px light-dark(#0C1A1414, #000000A6), 0 2px 6px light-dark(#0C1A140F, #00000073)",
-    "--shadow-high": "0 18px 48px light-dark(#0C1A141F, #000000CC), 0 6px 16px light-dark(#0C1A1414, #000000A6)",
+    "--shadow-low": "0 1px 2px light-dark(#0C1A140F, #00000073), 0 10px 30px light-dark(#0C1A140A, #00000059)",
+    "--shadow-med": "0 8px 32px light-dark(#0C1A1414, #000000B3), 0 2px 8px light-dark(#0C1A140F, #00000080)",
+    "--shadow-high": "0 24px 64px light-dark(#0C1A141F, #000000D9), 0 8px 20px light-dark(#0C1A1414, #000000B3)",
     "--shadow-inset-hover": "inset 0px 0px 0px 2px #0074e24D",
     "--shadow-inset-selected": "inset 0px 0px 0px 2px #0074e280",
     "--shadow-inset-success": "inset 0px 0px 0px 2px #2f7d334D",
@@ -219,7 +219,7 @@ export const energyhubTheme = {
     "--shadow-inset-error": "inset 0px 0px 0px 2px #de47454D",
     "--ease-entrance": "cubic-bezier(0, 0, 0.2, 1)",
     "--ease-move": "cubic-bezier(0, 0, 0.2, 1)",
-    "--color-data-categorical-green": "light-dark(#0B7A43, #2BE080)",
+    "--color-data-categorical-green": "light-dark(#4D7C0F, #B7F84A)",
     "--color-data-categorical-cyan": "light-dark(#0891B2, #22D3EE)",
     "--color-data-categorical-blue": "light-dark(#0070C9, #38BDF8)",
     "--focus-outline-color": "var(--color-accent)"
@@ -457,10 +457,9 @@ export const energyhubTheme = {
         "padding": "var(--spacing-3)",
         "borderRadius": "var(--radius-container)",
         "boxShadow": "var(--shadow-low)",
-        "transition": "transform 240ms cubic-bezier(0, 0, 0.2, 1), box-shadow 240ms cubic-bezier(0, 0, 0.2, 1), border-color 240ms cubic-bezier(0, 0, 0.2, 1)",
+        "transition": "box-shadow 240ms cubic-bezier(0, 0, 0.2, 1), border-color 240ms cubic-bezier(0, 0, 0.2, 1)",
         ":hover": {
-          "transform": "translateY(-3px)",
-          "boxShadow": "var(--shadow-high)"
+          "boxShadow": "var(--shadow-med)"
         }
       },
       "variant:blue": {
@@ -503,11 +502,13 @@ export const energyhubTheme = {
     },
     "side-nav-item": {
       "base": {
-        "borderRadius": "var(--radius-element)"
+        "borderRadius": "var(--radius-element)",
+        "transition": "background-color 160ms ease, color 160ms ease, box-shadow 160ms ease"
       },
       "selected": {
         "backgroundColor": "var(--color-accent-muted)",
-        "color": "var(--color-text-accent)"
+        "color": "var(--color-text-accent)",
+        "boxShadow": "inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 26%, transparent)"
       }
     }
   },
@@ -582,7 +583,7 @@ export const energyhubTheme = {
       "medium": 300,
       "slow": 700,
       "ratio": 0.75,
-      "tempo": 0.9,
+      "tempo": 0.85,
       "character": "crisp"
     }
   },

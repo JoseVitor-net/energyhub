@@ -2,36 +2,53 @@
 @import '@astryxdesign/core/reset.css';
 @import '@astryxdesign/core/astryx.css';
 
-/* ------------------------------------------------------------------
-   ENERGYHUB ambience: soft energy glow drifting behind the surfaces.
-   Everything is token-driven (no fixed brand hex) and honours motion.
-------------------------------------------------------------------- */
-@keyframes eh-aurora {
-  0% {
-    background-position: 85% -10%, -10% 110%, 50% 50%;
-  }
-  50% {
-    background-position: 70% 5%, 5% 95%, 50% 50%;
-  }
-  100% {
-    background-position: 85% -10%, -10% 110%, 50% 50%;
-  }
+/* ==================================================================
+   ENERGYHUB — Dark Energy Intelligence
+   Brand layer on top of Astryx: electric lime, deep graphite-green,
+   soft glass, and motion that respects the user.
+================================================================== */
+
+:root {
+  --eh-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --eh-ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --eh-lime: #b7f84a;
+  --eh-cyan: #22d3ee;
+}
+
+html {
+  background-color: #070a08;
 }
 
 body {
+  min-height: 100dvh;
+  background-color: var(--color-background-body);
   background-image:
-    radial-gradient(58rem 28rem at 85% -10%, color-mix(in srgb, var(--color-accent) 10%, transparent), transparent 62%),
-    radial-gradient(46rem 24rem at -10% 110%, color-mix(in srgb, var(--color-data-categorical-cyan) 8%, transparent), transparent 58%),
-    radial-gradient(90rem 60rem at 50% 50%, color-mix(in srgb, var(--color-accent) 3%, transparent), transparent 70%);
-  background-size: 140% 140%, 140% 140%, 100% 100%;
+    linear-gradient(color-mix(in srgb, var(--color-accent) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--color-accent) 4%, transparent) 1px, transparent 1px),
+    radial-gradient(56rem 30rem at 88% -10%, color-mix(in srgb, var(--color-accent) 13%, transparent), transparent 64%),
+    radial-gradient(46rem 26rem at -12% 108%, color-mix(in srgb, var(--color-data-categorical-cyan) 10%, transparent), transparent 60%),
+    radial-gradient(90rem 64rem at 50% 46%, color-mix(in srgb, var(--color-accent) 4%, transparent), transparent 72%);
+  background-size: 4.5rem 4.5rem, 4.5rem 4.5rem, 140% 140%, 140% 140%, 100% 100%;
   background-attachment: fixed;
-  animation: eh-aurora 24s ease-in-out infinite;
+  animation: eh-aurora 32s ease-in-out infinite;
+}
+
+@keyframes eh-aurora {
+  0% {
+    background-position: 0 0, 0 0, 86% -12%, -12% 112%, 50% 50%;
+  }
+  50% {
+    background-position: 0 0, 0 0, 68% 6%, 6% 90%, 50% 50%;
+  }
+  100% {
+    background-position: 0 0, 0 0, 86% -12%, -12% 112%, 50% 50%;
+  }
 }
 
 /* Slim, rounded scrollbars to match the rounded surfaces. */
 * {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-accent) 30%, transparent) transparent;
+  scrollbar-color: color-mix(in srgb, var(--color-accent) 34%, transparent) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -41,25 +58,133 @@ body {
 
 *::-webkit-scrollbar-thumb {
   border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--color-accent) 26%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
   border: 3px solid transparent;
   background-clip: padding-box;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 52%, transparent);
   background-clip: padding-box;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 34%, transparent);
+  color: var(--color-text-primary);
+}
+
+/* ------------------------------------------------------------------
+   Shell: glass navigation floating over the energy wash.
+------------------------------------------------------------------- */
+.astryx-app-shell-sidenav,
+.astryx-app-shell-header {
+  background-color: color-mix(in srgb, var(--color-background-surface) 76%, transparent);
+  backdrop-filter: blur(22px) saturate(1.25);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+}
+
+.astryx-app-shell-sidenav {
+  border-inline-end: 1px solid color-mix(in srgb, var(--color-accent) 12%, var(--color-border));
+}
+
+.astryx-app-shell-header {
+  border-block-end: 1px solid color-mix(in srgb, var(--color-accent) 10%, var(--color-border));
+}
+
+.astryx-side-nav-heading {
+  padding-block: 0.35rem;
+}
+
+.astryx-side-nav-item {
+  overflow: hidden;
+  position: relative;
+}
+
+.astryx-side-nav-item::before {
+  content: '';
+  position: absolute;
+  inset-block: 26%;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition: opacity 180ms var(--eh-ease-out), transform 220ms var(--eh-ease-spring);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--color-accent) 70%, transparent);
+}
+
+.astryx-side-nav-item[data-selected='selected']::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.astryx-side-nav-item:hover:not([data-selected='selected']) {
+  background-color: var(--color-overlay-hover);
+}
+
+.astryx-side-nav-section {
+  margin-block-start: 0.6rem;
+}
+
+/* Brand ------------------------------------------------------------------ */
+.eh-brand-mark {
+  border-radius: 27%;
+  object-fit: cover;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-accent) 22%, transparent),
+    0 10px 26px -10px color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+
+.eh-brand-mark--glow {
+  filter: drop-shadow(0 0 26px color-mix(in srgb, var(--color-accent) 38%, transparent));
+}
+
+.eh-wordmark {
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.eh-wordmark-sub {
+  font-size: var(--font-size-2xs);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------------------------
+   Page rhythm and headings.
+------------------------------------------------------------------- */
+.eh-eyebrow {
+  font-size: var(--font-size-2xs);
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-text-accent);
+}
+
+.eh-page-header {
+  position: relative;
+  padding-inline-start: 1.15rem;
+}
+
+.eh-page-header::before {
+  content: '';
+  position: absolute;
+  inset-block: 0.15rem;
+  inset-inline-start: 0;
+  width: 4px;
+  border-radius: var(--radius-full);
+  background: linear-gradient(180deg, var(--color-accent), transparent 92%);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--color-accent) 45%, transparent);
 }
 
 /* Page entrance used by PageFrame (components own layout; this only animates opacity/transform). */
 @keyframes eh-enter {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -70,7 +195,7 @@ body {
 @keyframes eh-rise {
   from {
     opacity: 0;
-    transform: translateY(18px) scale(0.985);
+    transform: translateY(16px) scale(0.99);
   }
   to {
     opacity: 1;
@@ -79,35 +204,219 @@ body {
 }
 
 .eh-enter {
-  animation: eh-enter 0.45s var(--ease-entrance) both;
+  animation: eh-enter 0.4s var(--eh-ease-out) both;
 }
 
 /* Staggered lift for the direct blocks of a page. `backwards` keeps the
    pre-animation state during the delay but releases `transform` afterwards,
-   so card hover lift still works once the entrance finishes. */
+   so hover lift still works once the entrance finishes. */
 .eh-enter > * {
-  animation: eh-rise 0.5s var(--ease-entrance) backwards;
+  animation: eh-rise 0.48s var(--eh-ease-out) backwards;
 }
 
 .eh-enter > *:nth-child(1) { animation-delay: 0.02s; }
-.eh-enter > *:nth-child(2) { animation-delay: 0.07s; }
-.eh-enter > *:nth-child(3) { animation-delay: 0.12s; }
-.eh-enter > *:nth-child(4) { animation-delay: 0.17s; }
-.eh-enter > *:nth-child(5) { animation-delay: 0.22s; }
-.eh-enter > *:nth-child(6) { animation-delay: 0.27s; }
-.eh-enter > *:nth-child(7) { animation-delay: 0.32s; }
-.eh-enter > *:nth-child(8) { animation-delay: 0.37s; }
+.eh-enter > *:nth-child(2) { animation-delay: 0.06s; }
+.eh-enter > *:nth-child(3) { animation-delay: 0.1s; }
+.eh-enter > *:nth-child(4) { animation-delay: 0.14s; }
+.eh-enter > *:nth-child(5) { animation-delay: 0.18s; }
+.eh-enter > *:nth-child(6) { animation-delay: 0.22s; }
+.eh-enter > *:nth-child(7) { animation-delay: 0.26s; }
+.eh-enter > *:nth-child(8) { animation-delay: 0.3s; }
 
+/* ------------------------------------------------------------------
+   Live power card.
+------------------------------------------------------------------- */
+.eh-live-card {
+  position: relative;
+  overflow: hidden;
+  background-image:
+    linear-gradient(135deg, color-mix(in srgb, var(--color-accent) 7%, transparent), transparent 44%),
+    radial-gradient(70% 120% at 100% 0%, color-mix(in srgb, var(--color-data-categorical-cyan) 6%, transparent), transparent 60%);
+}
+
+.eh-live-card::before {
+  content: '';
+  position: absolute;
+  inset: -55% 40% auto -18%;
+  block-size: 150%;
+  inline-size: 70%;
+  border-radius: var(--radius-full);
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--color-accent) 18%, transparent),
+    transparent 72%
+  );
+  pointer-events: none;
+  animation: eh-drift 14s ease-in-out infinite;
+}
+
+.eh-live-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--color-accent) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--color-accent) 7%, transparent) 1px, transparent 1px);
+  background-size: 2.4rem 2.4rem;
+  mask-image: radial-gradient(80% 80% at 80% 20%, black, transparent 70%);
+  -webkit-mask-image: radial-gradient(80% 80% at 80% 20%, black, transparent 70%);
+  pointer-events: none;
+}
+
+@keyframes eh-drift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.85; }
+  50% { transform: translate3d(4%, 3%, 0) scale(1.08); opacity: 1; }
+}
+
+.eh-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.32rem 0.8rem;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 30%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 9%, transparent);
+  color: var(--color-text-accent);
+  font-size: var(--font-size-2xs);
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  line-height: 1.4;
+}
+
+.eh-live-pill::before {
+  content: '';
+  inline-size: 0.45rem;
+  block-size: 0.45rem;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent);
+  animation: eh-live-dot 2.2s ease-out infinite;
+}
+
+.eh-live-pill .astryx-text {
+  color: var(--color-text-accent);
+  font-size: var(--font-size-2xs);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+@keyframes eh-live-dot {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent); }
+  70% { box-shadow: 0 0 0 0.5rem transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.eh-live-number {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.05em;
+  line-height: 0.98;
+  background: linear-gradient(
+    175deg,
+    var(--color-text-primary) 22%,
+    color-mix(in srgb, var(--color-text-primary) 45%, var(--color-accent)) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.eh-live-row {
+  border-block-start: 1px solid color-mix(in srgb, var(--color-accent) 8%, var(--color-border));
+}
+
+.eh-live-row:first-of-type {
+  border-block-start: 0;
+}
+
+.eh-spark-wrap {
+  border-block-start: 1px solid color-mix(in srgb, var(--color-accent) 8%, var(--color-border));
+  padding-block-start: 0.75rem;
+}
+
+/* ------------------------------------------------------------------
+   KPI tiles.
+------------------------------------------------------------------- */
+.eh-tile {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--color-accent) 8%, transparent) 0%,
+    transparent 56%
+  );
+  transition:
+    transform 240ms var(--eh-ease-out),
+    box-shadow 240ms var(--eh-ease-out),
+    border-color 240ms var(--eh-ease-out);
+}
+
+.eh-tile::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  block-size: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--color-accent) 40%, transparent),
+    transparent
+  );
+  opacity: 0;
+  transition: opacity 240ms var(--eh-ease-out);
+}
+
+.eh-tile:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--color-accent) 34%, var(--color-border));
+}
+
+.eh-tile:hover::after {
+  opacity: 1;
+}
+
+.eh-tile .astryx-heading[data-level='2'] {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.035em;
+}
+
+.eh-metric-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}
+
+/* ------------------------------------------------------------------
+   Empty state.
+------------------------------------------------------------------- */
+.eh-empty {
+  position: relative;
+  overflow: hidden;
+  background-image:
+    radial-gradient(50% 120% at 12% 0%, color-mix(in srgb, var(--color-accent) 12%, transparent), transparent 65%),
+    linear-gradient(180deg, transparent, color-mix(in srgb, var(--color-accent) 3%, transparent));
+}
+
+.eh-empty .eh-brand-mark {
+  animation: eh-float 6s ease-in-out infinite;
+}
+
+/* ------------------------------------------------------------------
+   Motion accents.
+------------------------------------------------------------------- */
 @keyframes eh-pulse-ring {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent);
-  }
-  70% {
-    box-shadow: 0 0 0 18px transparent;
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 45%, transparent); }
+  70% { box-shadow: 0 0 0 18px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
 }
 
 .eh-pulse-ring {
@@ -115,7 +424,6 @@ body {
   animation: eh-pulse-ring 1.4s ease-out infinite;
 }
 
-/* Radial "live energy" halo for the hero card. */
 .eh-hero {
   position: relative;
   overflow: hidden;
@@ -125,8 +433,8 @@ body {
   content: '';
   position: absolute;
   inset: -40% -10% auto auto;
-  width: 26rem;
-  height: 26rem;
+  inline-size: 26rem;
+  block-size: 26rem;
   border-radius: var(--radius-full);
   background: radial-gradient(
     circle,
@@ -145,21 +453,308 @@ body {
   animation: eh-breathe 5s ease-in-out infinite;
 }
 
-/* Soft energy wash on KPI tiles. */
-.eh-tile {
+@keyframes eh-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+@keyframes eh-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes eh-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.eh-skeleton {
+  border-radius: var(--radius-inner);
   background-image: linear-gradient(
-    158deg,
-    color-mix(in srgb, var(--color-accent) 7%, transparent) 0%,
-    transparent 58%
+    90deg,
+    color-mix(in srgb, var(--color-accent) 5%, transparent) 0%,
+    color-mix(in srgb, var(--color-accent) 14%, transparent) 45%,
+    color-mix(in srgb, var(--color-accent) 5%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  animation: eh-shimmer 1.6s ease-in-out infinite;
+}
+
+/* ------------------------------------------------------------------
+   Splash (first load of the browser session).
+------------------------------------------------------------------- */
+.eh-splash {
+  position: relative;
+  min-block-size: 100dvh;
+  overflow: hidden;
+  background-image: radial-gradient(
+    42rem 26rem at 50% 46%,
+    color-mix(in srgb, var(--color-accent) 14%, transparent),
+    transparent 68%
   );
 }
 
-.eh-tile:hover {
-  border-color: color-mix(in srgb, var(--color-accent) 38%, var(--color-border));
+.eh-splash-mark {
+  animation:
+    eh-splash-in 0.8s var(--eh-ease-out) both,
+    eh-float 5s ease-in-out 0.8s infinite;
+  filter: drop-shadow(0 0 34px color-mix(in srgb, var(--color-accent) 40%, transparent));
 }
 
-/* EnergyHub motion is intentionally light (CSS transitions + chart tweens).
-   Honour reduced-motion globally. */
+@keyframes eh-splash-in {
+  from { opacity: 0; transform: scale(0.72) translateY(14px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.eh-splash-word {
+  letter-spacing: 0.32em;
+  font-weight: 700;
+}
+
+.eh-splash-bar {
+  inline-size: 13rem;
+  block-size: 3px;
+  border-radius: var(--radius-full);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+
+.eh-splash-bar::after {
+  content: '';
+  display: block;
+  block-size: 100%;
+  inline-size: 42%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--color-accent),
+    transparent
+  );
+  animation: eh-splash-scan 1.15s ease-in-out infinite;
+}
+
+@keyframes eh-splash-scan {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(340%); }
+}
+
+/* ------------------------------------------------------------------
+   Login / first access.
+------------------------------------------------------------------- */
+.eh-auth-shell {
+  position: relative;
+  min-block-size: 100dvh;
+  overflow: hidden;
+}
+
+.eh-auth-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--color-accent) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--color-accent) 4%, transparent) 1px, transparent 1px);
+  background-size: 3.5rem 3.5rem;
+  mask-image: radial-gradient(70% 70% at 50% 40%, black, transparent 78%);
+  -webkit-mask-image: radial-gradient(70% 70% at 50% 40%, black, transparent 78%);
+  pointer-events: none;
+}
+
+.eh-auth-card {
+  position: relative;
+  z-index: 1;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 16%, var(--color-border));
+  border-radius: var(--radius-page);
+  box-shadow:
+    0 40px 120px -40px color-mix(in srgb, var(--color-accent) 28%, transparent),
+    0 30px 80px -40px rgba(0, 0, 0, 0.9);
+  animation: eh-auth-in 0.65s var(--eh-ease-out) both;
+}
+
+@keyframes eh-auth-in {
+  from { opacity: 0; transform: translateY(18px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.eh-auth-brand {
+  position: relative;
+  overflow: hidden;
+  background-image:
+    radial-gradient(70% 60% at 18% 0%, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 62%),
+    radial-gradient(55% 45% at 100% 100%, color-mix(in srgb, var(--color-data-categorical-cyan) 9%, transparent), transparent 60%),
+    linear-gradient(160deg, #0b110d 0%, #070a08 100%);
+  border-inline-end: 1px solid color-mix(in srgb, var(--color-accent) 12%, var(--color-border));
+}
+
+.eh-auth-brand::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--color-accent) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--color-accent) 5%, transparent) 1px, transparent 1px);
+  background-size: 2.6rem 2.6rem;
+  mask-image: radial-gradient(60% 55% at 50% 55%, black, transparent 76%);
+  -webkit-mask-image: radial-gradient(60% 55% at 50% 55%, black, transparent 76%);
+  pointer-events: none;
+}
+
+.eh-auth-form {
+  background-color: color-mix(in srgb, var(--color-background-card) 92%, transparent);
+}
+
+.eh-auth-title {
+  text-wrap: balance;
+  letter-spacing: -0.025em;
+}
+
+.eh-orbit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: min(17rem, 68%);
+  aspect-ratio: 1;
+  border-radius: var(--radius-full);
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--color-accent) 16%, transparent),
+    transparent 72%
+  );
+}
+
+.eh-orbit::before,
+.eh-orbit::after {
+  content: '';
+  position: absolute;
+  border-radius: var(--radius-full);
+  pointer-events: none;
+}
+
+.eh-orbit::before {
+  inset: 5%;
+  border: 1px dashed color-mix(in srgb, var(--color-accent) 32%, transparent);
+  animation: eh-spin 34s linear infinite;
+}
+
+.eh-orbit::after {
+  inset: 20%;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 20%, transparent);
+  box-shadow: inset 0 0 70px color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.eh-orbit .eh-brand-mark {
+  position: relative;
+  z-index: 1;
+  animation: eh-float 6s ease-in-out infinite;
+}
+
+.eh-feature {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+}
+
+.eh-feature-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: 2.1rem;
+  block-size: 2.1rem;
+  border-radius: var(--radius-element);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 18%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 7%, transparent);
+  color: var(--color-text-accent);
+}
+
+.eh-form-error {
+  border: 1px solid color-mix(in srgb, var(--color-error) 42%, transparent);
+  background: color-mix(in srgb, var(--color-error-muted) 55%, transparent);
+  border-radius: var(--radius-element);
+  animation: eh-shake 0.35s var(--eh-ease-out);
+}
+
+@keyframes eh-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+
+.eh-auth-note {
+  border-block-start: 1px solid color-mix(in srgb, var(--color-accent) 8%, var(--color-border));
+  padding-block-start: 1.1rem;
+}
+
+/* ------------------------------------------------------------------
+   Tables & small details.
+------------------------------------------------------------------- */
+.astryx-table tbody tr {
+  transition: background-color 140ms ease;
+}
+
+.astryx-table tbody tr:hover {
+  background-color: color-mix(in srgb, var(--color-accent) 5%, transparent);
+}
+
+.eh-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: 1.6rem;
+  block-size: 1.6rem;
+  border-radius: var(--radius-full);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 20%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 7%, transparent);
+  color: var(--color-text-accent);
+  font-size: var(--font-size-2xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.eh-topbar-user {
+  border-inline-start: 1px solid color-mix(in srgb, var(--color-accent) 12%, var(--color-border));
+  padding-inline-start: var(--spacing-3);
+}
+
+/* ------------------------------------------------------------------
+   Responsive: the auth split becomes one column; dense headers wrap.
+------------------------------------------------------------------- */
+@media (max-width: 900px) {
+  .eh-auth-brand {
+    border-inline-end: 0;
+    border-block-end: 1px solid color-mix(in srgb, var(--color-accent) 12%, var(--color-border));
+  }
+
+  .eh-orbit {
+    display: none;
+  }
+
+  .eh-auth-title {
+    text-wrap: pretty;
+  }
+
+  .eh-page-header {
+    padding-inline-start: 0.9rem;
+  }
+}
+
+@media (max-width: 720px) {
+  .eh-live-number {
+    letter-spacing: -0.04em;
+  }
+
+  .eh-topbar-user {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+}
+
+/* ------------------------------------------------------------------
+   EnergyHub motion is intentionally light (CSS transitions + chart tweens).
+   Honour reduced-motion globally.
+------------------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -168,5 +763,9 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  body {
+    animation: none !important;
   }
 }

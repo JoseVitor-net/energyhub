@@ -11,6 +11,7 @@ import {fmtHourLabel, fmtNumber, fmtTime, fmtWatts} from '../lib/format';
 import {AnimatedNumber, Sparkline} from '../components/charts';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {DeviceStatus, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
+import {BrandMark} from '../components/brand';
 
 export default function MonitoringPage() {
   const {devices, samples} = useEnergyStore();
@@ -22,6 +23,7 @@ export default function MonitoringPage() {
   return (
     <PageFrame>
       <PageHeader
+        eyebrow="Tempo real"
         title="Monitoramento energético"
         description="Atualização ao vivo dos seus dispositivos: agente Windows, MQTT e Midea."
         actions={
@@ -32,12 +34,10 @@ export default function MonitoringPage() {
       />
 
       <Grid columns={{minWidth: 300, max: 3, repeat: 'fit'}} gap={4}>
-        <Card elevation="med">
+        <Card elevation="med" padding={6} className="eh-live-card">
           <VStack gap={2}>
-            <Heading level={4} accessibilityLevel={3}>
-              Potência total da residência
-            </Heading>
-            <Heading level={1}>
+            <Text className="eh-eyebrow">Potência total da residência</Text>
+            <Heading level={1} type="display-1" className="eh-live-number">
               <AnimatedNumber value={total} format={fmtWatts} />
             </Heading>
             <Text type="supporting" color="secondary">
@@ -81,8 +81,9 @@ export default function MonitoringPage() {
       </Grid>
 
       {devices.length === 0 ? (
-        <Card>
-          <VStack gap={2}>
+        <Card padding={8} className="eh-empty">
+          <VStack gap={3}>
+            <BrandMark size={48} glow />
             <Heading level={4} accessibilityLevel={3}>
               Nenhum equipamento monitorado ainda
             </Heading>
@@ -106,7 +107,7 @@ export default function MonitoringPage() {
               .filter(b => new Date(b.start) <= new Date())
               .map(b => Math.round(b.avgWatts));
             return (
-              <Card key={device.id}>
+              <Card key={device.id} padding={5} className="eh-tile">
                 <VStack gap={3}>
                   <HStack hAlign="between" vAlign="start">
                     <VStack gap={1}>

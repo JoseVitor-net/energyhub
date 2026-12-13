@@ -2,13 +2,15 @@
 
 Plataforma web de monitoramento energético residencial — potência instantânea (W), energia acumulada (kWh), histórico e custos (R$) de diferentes equipamentos, centralizados num dashboard profissional.
 
-Stack: **React 19 + Astryx Design System (Meta)** no front, **NestJS 12 + Prisma 7 + PostgreSQL** no back, Docker para entrega. Identidade **EnergyHub — Dark Energy Intelligence** (grafite/preto, verde elétrico, ciano, dark-first).
+Stack: **React 19 + Astryx Design System (Meta)** no front, **NestJS 12 + Prisma 7 + PostgreSQL** no back, Docker para entrega. Identidade **EnergyHub — Dark Energy Intelligence** (grafite/preto, verde-lime `#B7F84A` do ícone do agente, ciano, dark-first).
 
 > Escopo desta fase: **somente web**. App Android/APK e descoberta automática de dispositivos ficam para fases futuras.
 
 ![Painel EnergyHub — central de energia](docs/screenshots/overview.png)
 
 ![Monitoramento energético ao vivo](docs/screenshots/monitoramento.png)
+
+![Tela de entrada do EnergyHub](docs/screenshots/login.png)
 
 ## Estrutura
 
@@ -54,6 +56,81 @@ npm run dev                 # http://localhost:5173
 ```
 
 O front **exige login real** na API: sem sessão, ele mostra o painel de entrada. Com a API conectada, os equipamentos cadastrados nela e a telemetria são mesclados em tempo real via WebSocket autenticado (casados por `externalId`).
+
+## Acesso remoto (fora de casa)
+
+O painel foi desenhado para viver atrás de **um único endereço público**: o container `web` (nginx, porta interna 80 → host `8080`) serve o painel **e** faz proxy da API REST (`/auth`, `/devices`, `/telemetry`, …) e do WebSocket (`/socket.io`) na mesma origem. Assim, o navegador, o agente Windows e um futuro app falam com uma só URL do tipo `https://painel.seudominio.com` — sem porta 3001 exposta e sem CORS.
+
+> **Nunca exponha publicamente** as portas `3001` (API direta), `5432` (Postgres) ou `1883` (MQTT). A única porta que o mundo precisa alcançar é a do painel (`8080` local, ou `80/443` no proxy/túnel).
+
+Pré-requisitos para qualquer opção: `.env` com `JWT_SECRET` longo e aleatório (**diferente** do exemplo) e a senha do administrador trocada em **Configurações → Sua conta**. Com o painel no ar, crie uma conta **Editor** dedicada ao agente em **Usuários e permissões**.
+
+### Opção A — Nuvem (VPS + Docker + domínio/HTTPS)
+
+Recomendada se você quer um endereço estável, independente do PC de casa ligado.
+
+1. **Crie uma VPS Linux pequena** (1–2 GB de RAM basta) nos provedores usuais (Hetzner, DigitalOcean, Contabo, etc.) e instale Docker + Compose.
+2. **Clone o repositório na VPS**, crie o `.env` a partir do `.env.example` (senhas fortes, `JWT_SECRET` novo) e suba:
+   ```bash
+   git clone https://github.com/<seu-usuario>/energyhub.git
+   cd energyhub
+   cp .env.example .env   # ajuste senhas/segredos
+   docker compose up -d --build
+   ```
+3. **Aponte um domínio (ou subdomínio) para a VPS**: crie o registro `A`/`AAAA` no seu provedor DNS apontando para o IP público da máquina.
+4. **HTTPS com proxy reverso** — o caminho mais simples é o [Caddy](https://caddyserver.com) (HTTPS automático via Let's Encrypt). Com o Caddy instalado na VPS:
+   ```
+   # /etc/caddy/Caddyfile
+   painel.seudominio.com {
+       reverse_proxy 127.0.0.1:8080
+   }
+   ```
+   ```bash
+   sudo systemctl reload caddy   # ou: caddy reload --config /etc/caddy/Caddyfile
+   ```
+   Abra no firewall da VPS somente `80/tcp` e `443/tcp` (o `8080` pode ficar só em loopback, já que o Caddy faz proxy local). Alternativa equivalente: nginx + Certbot na frente do `8080`.
+5. **Acesse e crie o administrador** em `https://painel.seudominio.com` (primeiro acesso cria a conta admin).
+6. **Aponte o agente Windows para a nuvem**: na GUI do agente, abra **⚙ Ajustes** e preencha **Endereço do servidor** com `https://painel.seudominio.com`, entre com a conta Editor do agente e conecte. (Na LAN ele detecta sozinho; fora dela, o endereço manual é o caminho.)
+
+### Opção B — Em casa, sem abrir portas (Cloudflare Tunnel / Tailscale Funnel)
+
+Recomendada se você quer manter os dados em casa e não quer VPS. O painel continua na sua máquina (`docker compose up` na porta `8080`) e um túnel publica apenas ele.
+
+**Cloudflare Tunnel** (domínio no Cloudflare):
+
+```bash
+# na máquina que roda o Docker
+cloudflared tunnel login
+cloudflared tunnel create energyhub
+cloudflared tunnel route dns energyhub painel.seudominio.com
+```
+
+Depois crie `~/.cloudflared/config.yml`:
+
+```yaml
+tunnel: <id-do-tunel>
+credentials-file: /caminho/credenciais.json
+ingress:
+  - hostname: painel.seudominio.com
+    service: http://localhost:8080
+  - service: http_status:404
+```
+
+```bash
+cloudflared tunnel run energyhub   # ou instale como serviço: cloudflared service install
+```
+
+**Tailscale Funnel** (sem domínio próprio, URL pública `https://<maquina>.<tailnet>.ts.net`):
+
+```powershell
+# no PC do painel (Windows) ou na VPS, com o Tailscale logado
+tailscale funnel --bg 8080
+tailscale funnel status   # mostra a URL pública gerada
+```
+
+> ⚠️ O Funnel é **público**: qualquer pessoa com o endereço abre a tela de login. Proteja com senha forte, `JWT_SECRET` novo e contas com perfil mínimo (o freio de tentativas de login ajuda, mas não substitui senha boa).
+
+Em qualquer opção de túnel, configure o agente com a URL pública em **⚙ Ajustes → Endereço do servidor** (conta Editor), igual ao passo 6 da Opção A. Na rede local, sem túnel, o endereço continua sendo `http://<IP-da-maquina>:8080` — e o agente detecta o servidor sozinho pelo `/discovery`.
 
 ## O que está implementado
 
@@ -114,7 +191,7 @@ Detalhes, modelo de estimativa e troubleshooting em [`apps/agent/README.md`](app
 | `PORT` | api | `3001` | Porta da API |
 | `SIMULATOR_ENABLED` | api | `false` | Mantém o simulador desligado (não use em produção) |
 | `SIMULATOR_INTERVAL_SEC` | api | `5` | Intervalo do simulador |
-| `VITE_API_URL` | web | `http://localhost:3001` | URL da API no navegador |
+| `VITE_API_URL` | web | vazio (mesma origem) | Só defina se a API ficar em outro host; vazio faz o painel chamar a API na mesma origem (`:8080`/domínio público) |
 
 ## Testes e builds
 
@@ -130,4 +207,4 @@ cd apps/web && npx astryx doctor --built dist
 - Autenticação protege a API e o painel; os dados de equipamentos são compartilhados entre as contas (o perfil controla o que cada uma pode alterar).
 - Rollups/agregações materializadas entram quando o volume de amostras justificar; hoje agregamos na leitura (buckets por dispositivo).
 - Bundle inicial do front é grande (Astryx completo); code-splitting por rota é otimização futura.
-- Docker não foi executado neste ambiente de desenvolvimento (sem daemon) — compose/Dockerfiles foram revisados, mas o primeiro `docker compose up --build` é a validação final em máquina com Docker.
+- Docker Compose validado localmente (web+API+Postgres+Mosquitto+Midea), inclusive o acesso pela LAN (`http://<IP>:8080`) com API e WebSocket na mesma origem. VPS/túneis da seção de acesso remoto seguem os passos documentados, mas a primeira subida pública cabe a cada instalação.

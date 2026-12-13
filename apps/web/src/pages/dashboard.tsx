@@ -5,7 +5,6 @@ import {Grid} from '@astryxdesign/core/Grid';
 import {Heading, Text} from '@astryxdesign/core/Text';
 import {Card} from '@astryxdesign/core/Card';
 import {Button} from '@astryxdesign/core/Button';
-import {Divider} from '@astryxdesign/core/Divider';
 import {Table, proportional, pixel} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
@@ -24,9 +23,7 @@ import {
   startOfDay,
 } from '../lib/energy';
 import {fmtBrl, fmtHourLabel, fmtKwh, fmtNumber, fmtTime, fmtTimestamp, fmtWatts, pctChange} from '../lib/format';
-import {AnimatedNumber, CHART_COLORS, EnergyBarChart, WattsAreaChart} from '../components/charts';
-import {NavIcon} from '@astryxdesign/core/NavIcon';
-import {StatusDot} from '@astryxdesign/core/StatusDot';
+import {AnimatedNumber, CHART_COLORS, EnergyBarChart, Sparkline, WattsAreaChart} from '../components/charts';
 import {
   BanknotesIcon,
   BoltIcon,
@@ -34,6 +31,7 @@ import {
   ChartBarIcon,
 } from '@heroicons/react/24/outline';
 import {MetricCard, PageFrame, PageHeader} from '../components/widgets';
+import {BrandMark} from '../components/brand';
 import type {Device} from '../lib/types';
 
 interface DeviceRow extends Record<string, unknown> {
@@ -181,11 +179,12 @@ export default function OverviewPage() {
   return (
     <PageFrame>
       <PageHeader
+        eyebrow="Ao vivo"
         title="Central de energia"
-        description="Visão em tempo real do consumo elétrico da residência."
+        description="Potência, consumo e custo da residência, atualizados em tempo real."
         actions={
           <Button
-            label="Atualizar agora"
+            label="Atualizar"
             variant="secondary"
             icon={<Icon icon={RefreshIcon} size="sm" />}
             onClick={() => window.location.reload()}
@@ -194,89 +193,139 @@ export default function OverviewPage() {
       />
 
       {devices.length === 0 ? (
-        <Card elevation="med">
-          <VStack gap={3}>
-            <Heading level={3} accessibilityLevel={2}>
-              Bem-vindo à sua central de energia
-            </Heading>
-            <Text type="body" color="secondary">
-              Nenhum equipamento ainda — e agora só entra dado real. Entre com a
-              sua conta EnergyHub, adicione um equipamento (ou baixe o agente
-              .exe para este computador) e o consumo aparece aqui em tempo real.
-            </Text>
-            <HStack gap={2}>
-              <Button label="Entrar na conta" variant="primary" onClick={() => navigate('/login')} />
-              <Button label="Baixar agente (.exe)" variant="secondary" href="/agent/EnergyHubAgent.exe" />
-              <Button label="Adicionar equipamento" variant="ghost" onClick={() => navigate('/equipamentos/novo')} />
-            </HStack>
-          </VStack>
+        <Card elevation="med" padding={8} className="eh-empty">
+          <HStack gap={8} vAlign="center" hAlign="between" wrap="wrap">
+            <VStack gap={3} maxWidth={560}>
+              <BrandMark size={56} glow />
+              <Heading level={2} accessibilityLevel={2}>
+                Sua central está pronta para os primeiros watts.
+              </Heading>
+              <Text type="body" color="secondary">
+                Cadastre um equipamento ou baixe o agente para este computador.
+                A partir da primeira medição real, esta tela ganha vida — sem
+                dados simulados.
+              </Text>
+              <HStack gap={2} wrap="wrap">
+                <Button
+                  label="Baixar agente (.exe)"
+                  variant="primary"
+                  href="/agent/EnergyHubAgent.exe"
+                />
+                <Button
+                  label="Adicionar equipamento"
+                  variant="secondary"
+                  onClick={() => navigate('/equipamentos/novo')}
+                />
+              </HStack>
+            </VStack>
+            <VStack gap={2}>
+              <Text className="eh-eyebrow">Como começar</Text>
+              <Text type="supporting" color="secondary">
+                1. Rode o agente no PC e entre com sua conta Editor.
+              </Text>
+              <Text type="supporting" color="secondary">
+                2. Ou cadastre um medidor MQTT/Midea em Equipamentos.
+              </Text>
+              <Text type="supporting" color="secondary">
+                3. A telemetria aparece aqui em segundos.
+              </Text>
+            </VStack>
+          </HStack>
         </Card>
       ) : null}
 
-      <Card elevation="med" className="eh-hero">
-        <Grid columns={{minWidth: 300, max: 2, repeat: 'fit'}} gap={6}>
-          <VStack gap={3}>
-            <HStack gap={2} vAlign="center">
-              <VStack className="eh-breathe">
-                <NavIcon icon={<Icon icon={BoltIcon} size="md" />} />
-              </VStack>
-              <Heading level={3} accessibilityLevel={2}>
-                Potência total agora
-              </Heading>
-            </HStack>
-            <Heading level={1} type="display-1">
-              <AnimatedNumber value={totalWatts} format={fmtWatts} />
-            </Heading>
-            <HStack gap={2} vAlign="center">
-              <StatusDot
-                variant={onlineCount > 0 ? 'success' : 'neutral'}
-                label={`${onlineCount} de ${devices.length} equipamentos online`}
-                isPulsing={onlineCount > 0}
-              />
-              <Text type="body" color="secondary">
+      <Card elevation="med" padding={6} className="eh-live-card">
+        <Grid columns={{minWidth: 320, max: 2, repeat: 'fit'}} gap={8}>
+          <VStack gap={4}>
+            <HStack gap={3} vAlign="center" wrap="wrap">
+              <HStack gap={2} vAlign="center" className="eh-live-pill">
+                <Text type="supporting">Ao vivo</Text>
+              </HStack>
+              <Text type="supporting" color="secondary">
                 {onlineCount} de {devices.length} equipamentos online
-                {lastSampleAt ? ` · última medição ${fmtTime(lastSampleAt)}` : ''}
+                {lastSampleAt ? ` · ${fmtTime(lastSampleAt)}` : ''}
               </Text>
             </HStack>
-            <ProgressBar value={totalWatts} max={10000} label="Demanda atual" />
-            <Text type="supporting" color="secondary">
-              Demanda de referência: 10.000 W (chuveiro + ar-condicionado são os maiores vilões)
-            </Text>
-          </VStack>
-          <VStack gap={2}>
-            <Heading level={4} accessibilityLevel={3}>
-              Atividade recente — {demandPct}% da demanda
-            </Heading>
-            {recentSamples.slice(0, 5).map(s => (
-              <HStack key={s.id} hAlign="between" vAlign="center">
-                <Text type="body" color="secondary">
-                  {deviceName(s.deviceId)} · {fmtTime(s.timestamp)}
+            <VStack gap={1}>
+              <Text className="eh-eyebrow">Potência total agora</Text>
+              <Heading level={1} type="display-1" className="eh-live-number">
+                <AnimatedNumber value={totalWatts} format={fmtWatts} />
+              </Heading>
+            </VStack>
+            <HStack gap={6} wrap="wrap">
+              <VStack gap={0}>
+                <Text className="eh-eyebrow">Hoje</Text>
+                <Text type="large">{fmtKwh(today.kwh)}</Text>
+                <Text type="supporting" color="secondary">
+                  {fmtBrl(today.costBrl)}
                 </Text>
+              </VStack>
+              <VStack gap={0}>
+                <Text className="eh-eyebrow">7 dias</Text>
+                <Text type="large">{fmtKwh(week.kwh)}</Text>
+                <Text type="supporting" color="secondary">
+                  {fmtBrl(week.costBrl)}
+                </Text>
+              </VStack>
+              <VStack gap={0}>
+                <Text className="eh-eyebrow">Mês</Text>
+                <Text type="large">{fmtKwh(month.kwh)}</Text>
+                <Text type="supporting" color="secondary">
+                  {fmtBrl(month.costBrl)}
+                </Text>
+              </VStack>
+            </HStack>
+            <VStack gap={2}>
+              <HStack hAlign="between" gap={3}>
+                <Text type="supporting" color="secondary">
+                  Demanda de referência
+                </Text>
+                <Text type="supporting">{demandPct}% de 10 kW</Text>
+              </HStack>
+              <ProgressBar value={totalWatts} max={10000} label="Demanda atual" isLabelHidden />
+            </VStack>
+          </VStack>
+
+          <VStack gap={2}>
+            <HStack hAlign="between" vAlign="center">
+              <Text className="eh-eyebrow">Últimas leituras</Text>
+              <Text type="supporting" color="secondary">
+                tempo real
+              </Text>
+            </HStack>
+            {recentSamples.slice(0, 5).map(s => (
+              <HStack
+                key={s.id}
+                hAlign="between"
+                vAlign="center"
+                gap={3}
+                paddingBlock={2}
+                className="eh-live-row"
+              >
+                <VStack gap={0}>
+                  <Text type="body" weight="semibold">
+                    {deviceName(s.deviceId)}
+                  </Text>
+                  <Text type="supporting" color="secondary">
+                    {fmtTime(s.timestamp)}
+                  </Text>
+                </VStack>
                 <Text type="body" weight="semibold">
                   {fmtWatts(s.watts)}
                 </Text>
               </HStack>
             ))}
-            <Text type="supporting" color="secondary">
-              Atualiza em tempo real · pico típico no banho da manhã
-            </Text>
+            {recentSamples.length === 0 ? (
+              <Text type="supporting" color="secondary">
+                Assim que a primeira amostra real chegar, ela aparece aqui.
+              </Text>
+            ) : null}
+            <VStack gap={1} className="eh-spark-wrap">
+              <Text className="eh-eyebrow">Hoje, hora a hora</Text>
+              <Sparkline data={hourly.map(h => h.value)} />
+            </VStack>
           </VStack>
         </Grid>
-      </Card>
-
-      <Card elevation="low">
-        <VStack gap={4}>
-          <Heading level={3} accessibilityLevel={2}>
-            Consumo ao longo do dia
-          </Heading>
-          <WattsAreaChart data={hourly} name="Potência média" />
-          <HStack gap={2} vAlign="center">
-            <Icon icon={StopIcon} size="xsm" style={{color: CHART_COLORS.watts}} />
-            <Text type="supporting" color="secondary">
-              Potência média por hora (W) — todos os equipamentos
-            </Text>
-          </HStack>
-        </VStack>
       </Card>
 
       <Grid columns={{minWidth: 240, max: 4, repeat: 'fit'}} gap={4}>
@@ -322,27 +371,57 @@ export default function OverviewPage() {
         />
       </Grid>
 
-      <Divider />
+      <Card padding={6}>
+        <VStack gap={4}>
+          <HStack hAlign="between" vAlign="center" gap={4} wrap="wrap">
+            <VStack gap={1}>
+              <Text className="eh-eyebrow">Curva de carga</Text>
+              <Heading level={4} accessibilityLevel={2}>
+                Consumo ao longo do dia
+              </Heading>
+            </VStack>
+            <Text type="supporting" color="secondary">
+              Potência média por hora · todos os equipamentos
+            </Text>
+          </HStack>
+          <WattsAreaChart data={hourly} name="Potência média" />
+          <HStack gap={2} vAlign="center">
+            <Icon icon={StopIcon} size="xsm" style={{color: CHART_COLORS.watts}} />
+            <Text type="supporting" color="secondary">
+              Watts médios por hora — picos típicos no banho da manhã e no ar-condicionado à tarde
+            </Text>
+          </HStack>
+        </VStack>
+      </Card>
 
       <Grid columns={{minWidth: 320, max: 2, repeat: 'fit'}} gap={4}>
-        <Card>
+        <Card padding={6}>
           <VStack gap={4}>
-            <Heading level={4} accessibilityLevel={3}>
-              Consumo diário — últimos 7 dias vs. anteriores
-            </Heading>
+            <VStack gap={1}>
+              <Text className="eh-eyebrow">Comparativo</Text>
+              <Heading level={4} accessibilityLevel={2}>
+                Últimos 7 dias vs. anteriores
+              </Heading>
+            </VStack>
             <EnergyBarChart data={comparison} showPrevious name="Últimos 7 dias" />
           </VStack>
         </Card>
-        <Card>
+        <Card padding={6}>
           <VStack gap={4}>
-            <Heading level={4} accessibilityLevel={3}>
-              Maiores consumidores hoje
-            </Heading>
+            <VStack gap={1}>
+              <Text className="eh-eyebrow">Ranking de hoje</Text>
+              <Heading level={4} accessibilityLevel={2}>
+                Maiores consumidores
+              </Heading>
+            </VStack>
             <VStack gap={3}>
-              {topRows.slice(0, 5).map(r => (
+              {topRows.slice(0, 5).map((r, index) => (
                 <VStack key={r.id} gap={1}>
-                  <HStack hAlign="between" vAlign="center">
-                    <Text type="body">{r.name}</Text>
+                  <HStack hAlign="between" vAlign="center" gap={3}>
+                    <HStack gap={2} vAlign="center">
+                      <Text className="eh-rank">{index + 1}</Text>
+                      <Text type="body">{r.name}</Text>
+                    </HStack>
                     <Text type="supporting" color="secondary">
                       {totalTodayKwh > 0
                         ? `${fmtNumber((r.todayKwh / totalTodayKwh) * 100, 0)}% · ${fmtKwh(r.todayKwh)}`
@@ -352,19 +431,25 @@ export default function OverviewPage() {
                   <ProgressBar value={r.todayKwh} max={maxToday} label={r.name} isLabelHidden />
                 </VStack>
               ))}
+              {topRows.length === 0 ? (
+                <Text type="supporting" color="secondary">
+                  Nenhum consumo registrado hoje.
+                </Text>
+              ) : null}
             </VStack>
           </VStack>
         </Card>
       </Grid>
 
-      <Divider />
-
       <Grid columns={{minWidth: 360, max: 2, repeat: 'fit'}} gap={4}>
-        <Card>
+        <Card padding={6}>
           <VStack gap={4}>
-            <Heading level={4} accessibilityLevel={3}>
-              Equipamentos com maior consumo hoje
-            </Heading>
+            <VStack gap={1}>
+              <Text className="eh-eyebrow">Equipamentos</Text>
+              <Heading level={4} accessibilityLevel={2}>
+                Maior consumo hoje
+              </Heading>
+            </VStack>
             <Table<DeviceRow>
               data={topRows}
               columns={topColumns}
@@ -375,11 +460,14 @@ export default function OverviewPage() {
             />
           </VStack>
         </Card>
-        <Card>
+        <Card padding={6}>
           <VStack gap={4}>
-            <Heading level={4} accessibilityLevel={3}>
-              Últimas medições
-            </Heading>
+            <VStack gap={1}>
+              <Text className="eh-eyebrow">Telemetria</Text>
+              <Heading level={4} accessibilityLevel={2}>
+                Últimas medições
+              </Heading>
+            </VStack>
             <Table<RecentRow>
               data={recentRows}
               columns={recentColumns}
