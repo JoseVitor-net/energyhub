@@ -82,7 +82,8 @@ export default function DeviceFormPage() {
         description="Cadastro manual. Campos elétricos são opcionais e podem ser informados depois pelas integrações."
       />
       <form onSubmit={handleSubmit}>
-        <VStack gap={4}>
+        <Card elevation="low">
+          <VStack gap={4}>
           <TextInput
             label="Nome"
             placeholder="Ex.: Ar-condicionado da sala"
@@ -166,9 +167,8 @@ export default function DeviceFormPage() {
             />
           ) : null}
           <Text type="supporting" color="secondary">
-            Nesta fase apenas Simulador, Manual, Agente Windows e API REST
-            produzem dados. As demais fontes aparecem como contrato pronto
-            para conectores futuros.
+            Nesta fase Manual, Agente Windows e API REST produzem dados. As
+            demais fontes aparecem como contrato pronto para conectores futuros.
           </Text>
           {category === 'Computadores' ? (
             <Card elevation="low">
@@ -342,7 +342,8 @@ export default function DeviceFormPage() {
               onClick={() => navigate(existing ? `/equipamentos/${existing.id}` : '/equipamentos')}
             />
           </HStack>
-        </VStack>
+          </VStack>
+        </Card>
       </form>
     </PageFrame>
   );

@@ -30,17 +30,39 @@ export const energyhubTheme = defineTheme({
     '--color-data-categorical-cyan': ['#0891B2', '#22D3EE'],
     '--color-data-categorical-blue': ['#0070C9', '#38BDF8'],
     '--focus-outline-color': 'var(--color-accent)',
-    '--shadow-low': '0 1px 2px light-dark(#0C1A1414, #00000080)',
-    '--shadow-med': '0 4px 16px light-dark(#0C1A141A, #00000099)',
-    '--shadow-high': '0 12px 32px light-dark(#0C1A1426, #000000B3)',
+    // Soft, rounded dashboard language: generous corner radii at every scale.
+    '--radius-inner': '0.625rem',
+    '--radius-element': '1rem',
+    '--radius-container': '1.5rem',
+    '--radius-page': '2.25rem',
+    '--shadow-low': '0 1px 2px light-dark(#0C1A140F, #00000066), 0 6px 20px light-dark(#0C1A140A, #0000004D)',
+    '--shadow-med': '0 6px 24px light-dark(#0C1A1414, #000000A6), 0 2px 6px light-dark(#0C1A140F, #00000073)',
+    '--shadow-high': '0 18px 48px light-dark(#0C1A141F, #000000CC), 0 6px 16px light-dark(#0C1A1414, #000000A6)',
   },
   components: {
     card: {
       base: {
         borderRadius: 'var(--radius-container)',
-        // Discreet depth for energy cards (per identity spec).
+        // Discreet depth with a soft lift on hover (dashboard feel).
         boxShadow: 'var(--shadow-low)',
+        transition: 'transform 240ms cubic-bezier(0, 0, 0.2, 1), box-shadow 240ms cubic-bezier(0, 0, 0.2, 1), border-color 240ms cubic-bezier(0, 0, 0.2, 1)',
+        ':hover': {
+          transform: 'translateY(-3px)',
+          boxShadow: 'var(--shadow-high)',
+        },
       },
+    },
+    banner: {
+      base: {borderRadius: 'var(--radius-container)'},
+    },
+    'segmented-control': {
+      base: {borderRadius: 'var(--radius-full)'},
+    },
+    'segmented-control-item': {
+      base: {borderRadius: 'var(--radius-full)'},
+    },
+    'badge': {
+      base: {borderRadius: 'var(--radius-full)'},
     },
     button: {
       base: {

@@ -1,10 +1,13 @@
 import {useState} from 'react';
 import {useNavigate} from 'react-router-dom';
-import {VStack, HStack} from '@astryxdesign/core/Layout';
+import {VStack} from '@astryxdesign/core/Layout';
 import {Heading, Text} from '@astryxdesign/core/Text';
 import {Card} from '@astryxdesign/core/Card';
 import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
+import {Icon} from '@astryxdesign/core/Icon';
+import {NavIcon} from '@astryxdesign/core/NavIcon';
+import {BoltIcon} from '@heroicons/react/24/outline';
 import {apiLogin, apiRegister} from '../lib/api';
 import {PageFrame} from '../components/widgets';
 
@@ -38,8 +41,7 @@ export default function LoginPage() {
     setError(undefined);
     setBusy(true);
     try {
-      // Real auth first (API). Offline, falls back to a local demo session so
-      // the standalone web build remains fully usable.
+      // Real auth only: try to sign in, then create the account on first use.
       const logged = await apiLogin(email.trim(), password);
       if (logged) {
         finish(logged.user.name ?? name.trim() ?? email, logged.user.email, logged.accessToken);
@@ -50,7 +52,7 @@ export default function LoginPage() {
         finish(registered.user.name ?? name.trim() ?? email, registered.user.email, registered.accessToken);
         return;
       }
-      finish(name.trim() || email.split('@')[0], email.trim());
+      setError('Não foi possível entrar. Confira e-mail e senha e se o servidor está online.');
     } finally {
       setBusy(false);
     }
@@ -58,64 +60,64 @@ export default function LoginPage() {
 
   return (
     <PageFrame>
-      <Card maxWidth={480}>
-        <form onSubmit={submit}>
-          <VStack gap={4}>
-            <VStack gap={1}>
-              <Heading level={3} accessibilityLevel={1}>
-                Entrar no EnergyHub
-              </Heading>
-              <Text type="body" color="secondary">
-                Acesse sua central de energia. Sem API disponível, uma sessão
-                local de demonstração é criada no navegador.
-              </Text>
+      <VStack hAlign="center">
+        <Card maxWidth={460} className="eh-hero">
+          <form onSubmit={submit}>
+            <VStack gap={5}>
+              <VStack gap={2} align="center">
+                <VStack className="eh-breathe">
+                  <NavIcon icon={<Icon icon={BoltIcon} size="md" />} />
+                </VStack>
+                <Heading level={2} accessibilityLevel={1}>
+                  Entrar no EnergyHub
+                </Heading>
+                <Text type="body" color="secondary">
+                  Acesse sua central de energia para ver os dados reais dos seus equipamentos.
+                </Text>
+              </VStack>
+              <VStack gap={4}>
+                <TextInput
+                  label="Nome"
+                  placeholder="Seu nome (opcional)"
+                  value={name}
+                  onChange={setName}
+                  isOptional
+                  autoComplete="name"
+                  width="100%"
+                />
+                <TextInput
+                  label="E-mail"
+                  type="email"
+                  placeholder="voce@exemplo.com"
+                  value={email}
+                  onChange={value => {
+                    setEmail(value);
+                    setError(undefined);
+                  }}
+                  isRequired
+                  autoComplete="email"
+                  width="100%"
+                />
+                <TextInput
+                  label="Senha"
+                  type="password"
+                  value={password}
+                  onChange={value => {
+                    setPassword(value);
+                    setError(undefined);
+                  }}
+                  isRequired
+                  autoComplete="current-password"
+                  status={error ? {type: 'error', message: error} : undefined}
+                  width="100%"
+                />
+              </VStack>
+              <Button label="Entrar" variant="primary" type="submit" isLoading={busy} width="100%" />
             </VStack>
-            <TextInput
-              label="Nome"
-              placeholder="Seu nome (opcional)"
-              value={name}
-              onChange={setName}
-              isOptional
-              autoComplete="name"
-              width="100%"
-            />
-            <TextInput
-              label="E-mail"
-              type="email"
-              placeholder="voce@exemplo.com"
-              value={email}
-              onChange={value => {
-                setEmail(value);
-                setError(undefined);
-              }}
-              isRequired
-              autoComplete="email"
-              width="100%"
-            />
-            <TextInput
-              label="Senha"
-              type="password"
-              value={password}
-              onChange={value => {
-                setPassword(value);
-                setError(undefined);
-              }}
-              isRequired
-              autoComplete="current-password"
-              status={error ? {type: 'error', message: error} : undefined}
-              width="100%"
-            />
-            <HStack gap={2}>
-              <Button label="Entrar" variant="primary" type="submit" isLoading={busy} />
-              <Button
-                label="Continuar como demonstração"
-                variant="secondary"
-                onClick={() => finish('Usuário demo', 'demo@energyhub.local')}
-              />
-            </HStack>
-          </VStack>
-        </form>
-      </Card>
+          </form>
+        </Card>
+      </VStack>
     </PageFrame>
   );
 }
+

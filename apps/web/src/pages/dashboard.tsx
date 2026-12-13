@@ -213,11 +213,13 @@ export default function OverviewPage() {
         </Card>
       ) : null}
 
-      <Card elevation="med">
+      <Card elevation="med" className="eh-hero">
         <Grid columns={{minWidth: 300, max: 2, repeat: 'fit'}} gap={6}>
           <VStack gap={3}>
             <HStack gap={2} vAlign="center">
-              <NavIcon icon={<Icon icon={BoltIcon} size="md" />} />
+              <VStack className="eh-breathe">
+                <NavIcon icon={<Icon icon={BoltIcon} size="md" />} />
+              </VStack>
               <Heading level={3} accessibilityLevel={2}>
                 Potência total agora
               </Heading>

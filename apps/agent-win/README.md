@@ -1,6 +1,6 @@
 # EnergyHub Agent.exe (Windows)
 
-Programa único compilado (PyInstaller, ~12 MB) — **sem Node, sem JSON na mão, sem comandos**. Baixe pelo painel em Equipamentos → Computadores → “Baixar programa (.exe)” ou da pasta `apps/web/public/agent/` deste repo.
+Programa único compilado (PyInstaller, ~14 MB, GUI escura arredondada em CustomTkinter) — **sem Node, sem JSON na mão, sem comandos**. Baixe pelo painel em Equipamentos → Computadores → “Baixar programa (.exe)” ou da pasta `apps/web/public/agent/` deste repo.
 
 ## Uso (usuário final)
 
@@ -18,14 +18,16 @@ Programa único compilado (PyInstaller, ~12 MB) — **sem Node, sem JSON na mão
 
 ## Desenvolvimento / recompilar
 
-Pré-requisitos: Python 3.11+ com Tkinter (incluso no instalador oficial do Windows).
+Pré-requisitos: Python 3.11+ com Tkinter (incluso no instalador oficial do Windows) e `customtkinter`.
 
 ```powershell
 cd apps\agent-win
 python main.py --dry-run   # testa coleta de métricas sem enviar
-python -m pip install pyinstaller
-python -m PyInstaller --onefile --windowed --name EnergyHubAgent --distpath dist main.py
+python -m pip install pyinstaller customtkinter
+python -m PyInstaller --onefile --windowed --name EnergyHubAgent --collect-all customtkinter --distpath dist main.py
 copy dist\EnergyHubAgent.exe ..\web\public\agent\EnergyHubAgent.exe
 ```
+
+A interface principal mostra só o essencial (servidor detectado, login e o botão **Conectar e iniciar**); o perfil de potência, o tipo do PC e o log ficam no modal **⚙ Ajustes**. Tudo com cantos arredondados, título escuro e o mesmo verde do painel.
 
 O agente Node em `apps/agent` continua sendo a versão de desenvolvimento/script; este `.exe` é a distribuição para usuários finais (mesma lógica de telemetria, estimativas, bateria/LHM e lógica notebook×desktop).

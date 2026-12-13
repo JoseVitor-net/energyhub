@@ -203,15 +203,15 @@ export const energyhubTheme = {
     "--color-icon-gray": "light-dark(#474747, #9e9e9e)",
     "--color-text-gray": "light-dark(#1b1b1b, #d4d4d4)",
     "--radius-none": "0px",
-    "--radius-inner": "0.375rem",
-    "--radius-element": "0.625rem",
-    "--radius-container": "0.75rem",
-    "--radius-page": "1.75rem",
+    "--radius-inner": "0.625rem",
+    "--radius-element": "1rem",
+    "--radius-container": "1.5rem",
+    "--radius-page": "2.25rem",
     "--radius-chat": "28px",
     "--radius-full": "9999px",
-    "--shadow-low": "0 1px 2px light-dark(#0C1A1414, #00000080)",
-    "--shadow-med": "0 4px 16px light-dark(#0C1A141A, #00000099)",
-    "--shadow-high": "0 12px 32px light-dark(#0C1A1426, #000000B3)",
+    "--shadow-low": "0 1px 2px light-dark(#0C1A140F, #00000066), 0 6px 20px light-dark(#0C1A140A, #0000004D)",
+    "--shadow-med": "0 6px 24px light-dark(#0C1A1414, #000000A6), 0 2px 6px light-dark(#0C1A140F, #00000073)",
+    "--shadow-high": "0 18px 48px light-dark(#0C1A141F, #000000CC), 0 6px 16px light-dark(#0C1A1414, #000000A6)",
     "--shadow-inset-hover": "inset 0px 0px 0px 2px #0074e24D",
     "--shadow-inset-selected": "inset 0px 0px 0px 2px #0074e280",
     "--shadow-inset-success": "inset 0px 0px 0px 2px #2f7d334D",
@@ -405,16 +405,21 @@ export const energyhubTheme = {
       "variant:gray": {
         "backgroundColor": "var(--color-background-gray)",
         "color": "var(--color-text-gray)"
+      },
+      "base": {
+        "borderRadius": "var(--radius-full)"
       }
     },
     "segmented-control": {
       "base": {
-        "padding": "var(--spacing-1)"
+        "padding": "var(--spacing-1)",
+        "borderRadius": "var(--radius-full)"
       }
     },
     "segmented-control-item": {
       "base": {
-        "--color-text-secondary": "light-dark(#474747, #c6c6c6)"
+        "--color-text-secondary": "light-dark(#474747, #c6c6c6)",
+        "borderRadius": "var(--radius-full)"
       },
       "size:sm": {
         "height": "max(calc(var(--size-element-sm) - 8px), 1lh)"
@@ -451,7 +456,12 @@ export const energyhubTheme = {
       "base": {
         "padding": "var(--spacing-3)",
         "borderRadius": "var(--radius-container)",
-        "boxShadow": "var(--shadow-low)"
+        "boxShadow": "var(--shadow-low)",
+        "transition": "transform 240ms cubic-bezier(0, 0, 0.2, 1), box-shadow 240ms cubic-bezier(0, 0, 0.2, 1), border-color 240ms cubic-bezier(0, 0, 0.2, 1)",
+        ":hover": {
+          "transform": "translateY(-3px)",
+          "boxShadow": "var(--shadow-high)"
+        }
       },
       "variant:blue": {
         "--color-text-secondary": "light-dark(#474747, #b9b9b9)"
@@ -484,6 +494,11 @@ export const energyhubTheme = {
     "section": {
       "base": {
         "padding": "var(--spacing-3)"
+      }
+    },
+    "banner": {
+      "base": {
+        "borderRadius": "var(--radius-container)"
       }
     },
     "side-nav-item": {

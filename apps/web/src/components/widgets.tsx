@@ -76,7 +76,7 @@ export function MetricCard({
   trendLabel?: string;
 }) {
   return (
-    <Card elevation="low">
+    <Card elevation="low" className="eh-tile">
       <VStack gap={2}>
         <HStack hAlign="between" vAlign="center">
           <Heading level={4} accessibilityLevel={3}>

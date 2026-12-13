@@ -704,48 +704,60 @@ def release_lock():
 
 # ------------------------------------------------------------------------ GUI
 
-BG = "#0A0E0C"
-CARD = "#121815"
-CARD2 = "#1A241F"
-ACCENT = "#9BE816"
-ACCENT_DIM = "#1E3312"
-TEXT = "#E9F6EF"
-SUB = "#9FB8AC"
-BORDER = "#24352D"
-ENTRY = "#0E1310"
-DANGER = "#F87171"
+BG = "#080B09"
+CARD = "#101713"
+CARD2 = "#18221D"
+ACCENT = "#B7F84A"
+ACCENT_HOVER = "#CBFF6B"
+ACCENT_DIM = "#203018"
+TEXT = "#EAF6EF"
+SUB = "#8FA89C"
+BORDER = "#23302A"
+ENTRY = "#0C100E"
+DANGER = "#FF7A7A"
 
 
-def set_dark_titlebar(root):
-    """Force Windows 11 dark title bar matching the app background."""
+def set_dark_titlebar(window):
+    """Match the Windows frame to the app: dark title bar, rounded corners."""
     try:
         import ctypes
 
-        root.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        window.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
         if not hwnd:
-            hwnd = root.winfo_id()
+            hwnd = window.winfo_id()
         # DWMWA_USE_IMMERSIVE_DARK_MODE = 20
         value = ctypes.c_int(1)
         ctypes.windll.dwmapi.DwmSetWindowAttribute(
             hwnd, 20, ctypes.byref(value), ctypes.sizeof(value)
         )
-        # DWMWA_CAPTION_COLOR = 35 (COLORREF 0x00BBGGRR for #0A0E0C), TEXT_COLOR = 36
-        for attr, colorref in ((35, 0x000C0E0A), (36, 0x00EFF6E9)):
+        # DWMWA_CAPTION_COLOR = 35 / TEXT_COLOR = 36 (COLORREF 0x00BBGGRR)
+        for attr, colorref in ((35, 0x00090B08), (36, 0x00EFF6EA)):
             c = ctypes.c_int(colorref)
             ctypes.windll.dwmapi.DwmSetWindowAttribute(
                 hwnd, attr, ctypes.byref(c), ctypes.sizeof(c)
             )
+        # DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2
+        corner = ctypes.c_int(2)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, 33, ctypes.byref(corner), ctypes.sizeof(corner)
+        )
     except Exception:
         pass
 
 
 class AgentApp:
+    """Rounded, minimal control panel (CustomTkinter) over the same service."""
+
     def __init__(self, root):
-        import tkinter as tk
+        import customtkinter as ctk
         from tkinter import messagebox
 
-        self.tk = tk
+        try:
+            ctk.set_appearance_mode("dark")
+        except Exception:
+            pass
+        self.ctk = ctk
         self.messagebox = messagebox
         self.root = root
         self._had_config = CONFIG_PATH.exists()
@@ -755,7 +767,7 @@ class AgentApp:
         self.log_queue = queue.Queue()
         self._build()
         self.root.after(120, self._poll_log)
-        self.root.after(250, lambda: set_dark_titlebar(self.root))
+        self.root.after(320, lambda: set_dark_titlebar(self.root))
         threading.Thread(target=self._autodetect, daemon=True).start()
         threading.Thread(target=self._discover_async, daemon=True).start()
 
@@ -768,10 +780,12 @@ class AgentApp:
         try:
             while True:
                 msg = self.log_queue.get_nowait()
-                self.log_text.configure(state="normal")
-                self.log_text.insert("end", msg + "\n")
-                self.log_text.see("end")
-                self.log_text.configure(state="disabled")
+                if self.log_text is not None:
+                    self.log_text.configure(state="normal")
+                    self.log_text.insert("end", msg + "\n")
+                    self.log_text.see("end")
+                    self.log_text.configure(state="disabled")
+                self.var_last.set(msg)
                 if msg.startswith("ok "):
                     parts = msg.split()
                     if len(parts) > 1:
@@ -780,162 +794,230 @@ class AgentApp:
             pass
         self.root.after(150, self._poll_log)
 
-    def _entry(self, parent, label, initial, width=None, show=None):
-        frame = self.tk.Frame(parent, bg=CARD)
-        self.tk.Label(frame, text=label, bg=CARD, fg=SUB, font=("Segoe UI", 9)).pack(anchor="w")
-        var = self.tk.StringVar(value=str(initial))
-        entry = self.tk.Entry(
-            frame, textvariable=var, width=width or 28, show=show,
-            bg=ENTRY, fg=TEXT, insertbackground=TEXT, relief="solid", bd=1,
-            highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACCENT,
-            font=("Segoe UI", 11),
+    def _entry(self, parent, label, initial, show=None):
+        ctk = self.ctk
+        ctk.CTkLabel(
+            parent, text=label, text_color=SUB, font=self.f_sub,
+            fg_color="transparent", anchor="w",
+        ).pack(fill="x", pady=(6, 2))
+        var = self.ctk.StringVar(value=str(initial))
+        entry = ctk.CTkEntry(
+            parent, textvariable=var, show=show, height=38, corner_radius=12,
+            fg_color=ENTRY, border_width=1, border_color=BORDER,
+            text_color=TEXT, font=self.f_body,
         )
-        entry.pack(fill="x", pady=(2, 0))
-        frame.pack(fill="x", pady=(4, 0))
+        entry.pack(fill="x")
         return var
 
     def _build(self):
-        tk = self.tk
+        ctk = self.ctk
         root = self.root
         root.title("EnergyHub Agent")
-        root.configure(bg=BG)
-        root.geometry("540x800+60+20")
-        root.resizable(True, True)
+        root.configure(fg_color=BG)
+        root.geometry("560x620+60+20")
+        root.minsize(480, 560)
 
-        # header
-        header = tk.Frame(root, bg=BG)
-        header.pack(fill="x", padx=22, pady=(14, 4))
-        tk.Label(header, text="⚡", bg=BG, fg=ACCENT, font=("Segoe UI", 24, "bold")).pack(side="left")
-        titles = tk.Frame(header, bg=BG)
-        titles.pack(side="left", padx=(8, 0))
-        tk.Label(titles, text="ENERGYHUB AGENT", bg=BG, fg=TEXT, font=("Segoe UI", 16, "bold")).pack(anchor="w")
-        tk.Label(titles, text="Energia deste PC no seu painel", bg=BG, fg=SUB, font=("Segoe UI", 10)).pack(anchor="w")
-        self.status_var = tk.StringVar(value="● Parado")
-        self.status_label = tk.Label(header, textvariable=self.status_var, bg=BG, fg=SUB, font=("Segoe UI", 11, "bold"))
-        self.status_label.pack(side="right")
+        self.f_brand = ctk.CTkFont("Segoe UI", 18, "bold")
+        self.f_sub = ctk.CTkFont("Segoe UI", 11)
+        self.f_body = ctk.CTkFont("Segoe UI", 13)
+        self.f_card = ctk.CTkFont("Segoe UI", 14, "bold")
+        self.f_big = ctk.CTkFont("Segoe UI", 17, "bold")
+        self.f_mono = ctk.CTkFont("Consolas", 11)
+        self.f_watts = ctk.CTkFont("Segoe UI", 22, "bold")
+
+        # -- header -------------------------------------------------------
+        header = ctk.CTkFrame(root, fg_color="transparent")
+        header.pack(fill="x", padx=22, pady=(10, 0))
+        ctk.CTkLabel(
+            header, text="⚡", text_color=ACCENT, font=ctk.CTkFont("Segoe UI", 26, "bold"),
+            fg_color="transparent", width=40,
+        ).pack(side="left")
+        titles = ctk.CTkFrame(header, fg_color="transparent")
+        titles.pack(side="left", padx=(4, 0))
+        ctk.CTkLabel(
+            titles, text="ENERGYHUB AGENT", text_color=TEXT, font=self.f_brand,
+            fg_color="transparent", anchor="w",
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            titles, text="Energia deste PC no seu painel", text_color=SUB,
+            font=self.f_sub, fg_color="transparent", anchor="w",
+        ).pack(anchor="w")
+        self.var_status = self.ctk.StringVar(value="● Parado")
+        self.status_pill = ctk.CTkLabel(
+            header, textvariable=self.var_status, text_color=SUB, font=self.f_sub,
+            fg_color=CARD2, corner_radius=999, height=30, width=96,
+        )
+        self.status_pill.pack(side="right")
 
         def card(title):
-            outer = tk.Frame(root, bg=BORDER, padx=1, pady=1)
-            outer.pack(fill="x", padx=22, pady=5)
-            inner = tk.Frame(outer, bg=CARD)
-            inner.pack(fill="both", expand=True, padx=1, pady=1)
-            tk.Label(inner, text=title, bg=CARD, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=14, pady=(8, 1))
-            body = tk.Frame(inner, bg=CARD)
-            body.pack(fill="x", padx=14, pady=(0, 9))
+            outer = ctk.CTkFrame(
+                root, fg_color=CARD, corner_radius=20, border_width=1, border_color=BORDER,
+            )
+            outer.pack(fill="x", padx=22, pady=4)
+            ctk.CTkLabel(
+                outer, text=title, text_color=TEXT, font=self.f_card,
+                fg_color="transparent", anchor="w",
+            ).pack(fill="x", padx=16, pady=(10, 1))
+            body = ctk.CTkFrame(outer, fg_color="transparent")
+            body.pack(fill="x", padx=16, pady=(0, 10))
             return body
 
-        # server status (auto-discovered) + login — only two fields user must fill
+        # -- connection card ---------------------------------------------
         body = card("Conexão com o EnergyHub")
-        self.var_api = tk.StringVar(value=self.cfg["apiUrl"])
-        server_row = tk.Frame(body, bg=CARD)
-        server_row.pack(fill="x", pady=(4, 0))
-        self.var_server = tk.StringVar(value="procurando o servidor na rede...")
-        self.server_label = tk.Label(server_row, textvariable=self.var_server, bg=CARD, fg=ACCENT, font=("Segoe UI", 11, "bold"))
-        self.server_label.pack(side="left")
-        tk.Button(
+        server_row = ctk.CTkFrame(body, fg_color="transparent")
+        server_row.pack(fill="x", pady=(2, 0))
+        self.var_api = self.ctk.StringVar(value=self.cfg["apiUrl"])
+        self.var_server = self.ctk.StringVar(value="procurando o servidor na rede...")
+        self.server_label = ctk.CTkLabel(
+            server_row, textvariable=self.var_server, text_color=ACCENT,
+            font=ctk.CTkFont("Segoe UI", 12, "bold"), fg_color="transparent", anchor="w",
+        )
+        self.server_label.pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(
             server_row, text="Procurar de novo", command=self._on_discover_manual,
-            bg=CARD2, fg=TEXT, activebackground=CARD2, relief="solid", bd=1,
-            highlightthickness=0, font=("Segoe UI", 9), padx=10, pady=3, cursor="hand2",
+            width=124, height=32, corner_radius=10, fg_color=CARD2, hover_color=ACCENT_DIM,
+            text_color=TEXT, font=self.f_sub,
         ).pack(side="right")
         self.var_email = self._entry(body, "E-mail da sua conta EnergyHub", self.cfg["email"])
         self.var_pass = self._entry(body, "Senha", self.cfg["password"], show="●")
 
-        # auto-detected profile summary (fields live in the settings modal)
-        profile_row = tk.Frame(root, bg=BG)
+        # -- detected profile row ----------------------------------------
+        profile_row = ctk.CTkFrame(root, fg_color="transparent")
         profile_row.pack(fill="x", padx=22, pady=(6, 0))
-        self.var_type_label = tk.StringVar(value="detectando este computador...")
-        tk.Label(profile_row, textvariable=self.var_type_label, bg=BG, fg=SUB, font=("Segoe UI", 10), wraplength=380, justify="left").pack(side="left")
-        tk.Button(
-            profile_row, text="⚙ Ajustes", command=self._open_settings,
-            bg=CARD2, fg=TEXT, activebackground=CARD2, relief="solid", bd=1,
-            highlightthickness=0, font=("Segoe UI", 10, "bold"), padx=12, pady=4, cursor="hand2",
+        self.var_type_label = self.ctk.StringVar(value="detectando este computador...")
+        ctk.CTkLabel(
+            profile_row, textvariable=self.var_type_label, text_color=SUB,
+            font=self.f_sub, fg_color="transparent", anchor="w", justify="left",
+            wraplength=380,
+        ).pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(
+            profile_row, text="⚙  Ajustes", command=self._open_settings,
+            width=104, height=32, corner_radius=10, fg_color=CARD2, hover_color=ACCENT_DIM,
+            text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12, "bold"),
         ).pack(side="right")
 
-        # big power button (Grass-style)
-        power_wrap = tk.Frame(root, bg=BG)
-        power_wrap.pack(fill="x", padx=22, pady=(14, 2))
-        self.var_power = tk.StringVar(value="⏻  CONECTAR E INICIAR")
-        self.btn_power = tk.Button(
+        # -- big power button --------------------------------------------
+        power_wrap = ctk.CTkFrame(root, fg_color="transparent")
+        power_wrap.pack(fill="x", padx=22, pady=(10, 2))
+        self.var_power = self.ctk.StringVar(value="⏻   CONECTAR E INICIAR")
+        self.btn_power = ctk.CTkButton(
             power_wrap, textvariable=self.var_power, command=self._on_power,
-            bg=ACCENT, fg="#0A0E0C", activebackground=ACCENT, activeforeground="#0A0E0C",
-            relief="flat", font=("Segoe UI", 15, "bold"), pady=12, cursor="hand2",
+            height=50, corner_radius=18, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            text_color="#08120A", font=self.f_big,
         )
         self.btn_power.pack(fill="x")
-        watts_row = tk.Frame(root, bg=BG)
-        watts_row.pack(fill="x", padx=22, pady=(4, 0))
-        self.var_watts = tk.StringVar(value="— W")
-        tk.Label(watts_row, text="Agora: ", bg=BG, fg=SUB, font=("Segoe UI", 11)).pack(side="left")
-        tk.Label(watts_row, textvariable=self.var_watts, bg=BG, fg=ACCENT, font=("Segoe UI", 16, "bold")).pack(side="left")
-        self.var_auto_label = tk.StringVar(value="Iniciar com o Windows: ligado (Ajustes)")
-        tk.Label(watts_row, textvariable=self.var_auto_label, bg=BG, fg=SUB, font=("Segoe UI", 9)).pack(side="right")
 
-        # log
-        body3 = card("Atividade")
-        self.log_text = tk.Text(
-            body3, height=5, bg=ENTRY, fg=SUB, relief="solid", bd=1,
-            highlightthickness=0, font=("Consolas", 9), state="disabled", wrap="word",
-        )
-        self.log_text.pack(fill="x")
-        tk.Label(root, text="Fechar esta janela não para o envio quando o serviço estiver instalado.", bg=BG, fg=SUB, font=("Segoe UI", 8)).pack(pady=(2, 10))
+        watts_row = ctk.CTkFrame(root, fg_color="transparent")
+        watts_row.pack(fill="x", padx=22, pady=(6, 0))
+        ctk.CTkLabel(
+            watts_row, text="Agora:", text_color=SUB, font=self.f_body, fg_color="transparent",
+        ).pack(side="left")
+        self.var_watts = self.ctk.StringVar(value="— W")
+        ctk.CTkLabel(
+            watts_row, textvariable=self.var_watts, text_color=ACCENT, font=self.f_watts,
+            fg_color="transparent",
+        ).pack(side="left", padx=(6, 0))
+        self.var_auto_label = self.ctk.StringVar(value="Iniciar com o Windows: ligado")
+        ctk.CTkLabel(
+            watts_row, textvariable=self.var_auto_label, text_color=SUB, font=self.f_sub,
+            fg_color="transparent",
+        ).pack(side="right")
+
+        # -- last activity line -------------------------------------------
+        self.log_text = None
+        self.var_last = self.ctk.StringVar(value="pronto")
+        ctk.CTkLabel(
+            root, textvariable=self.var_last, text_color=SUB, font=self.f_sub,
+            fg_color="transparent", anchor="w",
+        ).pack(fill="x", padx=24, pady=(4, 0))
+
         self._build_settings_modal()
 
     def _build_settings_modal(self):
-        tk = self.tk
-        modal = tk.Toplevel(self.root)
+        ctk = self.ctk
+        modal = ctk.CTkToplevel(self.root)
         modal.withdraw()
         modal.title("Ajustes do agente")
-        modal.configure(bg=CARD)
-        modal.geometry("480x560+120+60")
+        modal.configure(fg_color=CARD)
+        modal.geometry("520x642+120+10")
         modal.resizable(False, False)
         self.settings_modal = modal
-        inner = tk.Frame(modal, bg=CARD)
-        inner.pack(fill="both", expand=True, padx=16, pady=12)
-        tk.Label(inner, text="Configurar App", bg=CARD, fg=TEXT, font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(2, 2))
-        tk.Label(
-            inner, text="Opcional — o agente detecta tudo sozinho. Ajuste só se quiser outro perfil.",
-            bg=CARD, fg=SUB, font=("Segoe UI", 10), wraplength=420, justify="left",
-        ).pack(anchor="w", pady=(0, 8))
+        inner = ctk.CTkFrame(modal, fg_color="transparent")
+        inner.pack(fill="both", expand=True, padx=18, pady=14)
+        ctk.CTkLabel(
+            inner, text="Configurar App", text_color=TEXT,
+            font=ctk.CTkFont("Segoe UI", 18, "bold"), fg_color="transparent", anchor="w",
+        ).pack(fill="x", pady=(2, 2))
+        ctk.CTkLabel(
+            inner,
+            text="Opcional — o agente já detecta tudo. Ajuste só se quiser.",
+            text_color=SUB, font=self.f_sub, fg_color="transparent",
+            wraplength=460, justify="left", anchor="w",
+        ).pack(fill="x", pady=(0, 8))
 
-        tk.Label(inner, text="Tipo deste computador", bg=CARD, fg=SUB, font=("Segoe UI", 9)).pack(anchor="w", pady=(6, 2))
-        self.var_type = tk.StringVar(value=self.cfg.get("deviceType", "desktop"))
-        for value, label_text in [
-            ("notebook", "Notebook — envia só com o carregador conectado"),
-            ("desktop", "Computador desktop — sempre no plugue, envia sempre"),
-        ]:
-            tk.Radiobutton(
-                inner, text=label_text, value=value, variable=self.var_type,
-                bg=CARD, fg=TEXT, activebackground=CARD, activeforeground=TEXT,
-                selectcolor=CARD2, font=("Segoe UI", 10), anchor="w",
-            ).pack(anchor="w", pady=1)
+        ctk.CTkLabel(
+            inner, text="Tipo deste computador", text_color=SUB, font=self.f_sub,
+            fg_color="transparent", anchor="w",
+        ).pack(fill="x", pady=(8, 4))
+        self.var_type = ctk.StringVar(value=self.cfg.get("deviceType", "desktop"))
+        self.seg_type = ctk.CTkSegmentedButton(
+            inner, values=["Notebook", "Desktop"], height=38, corner_radius=12,
+            selected_color=ACCENT, selected_hover_color=ACCENT_HOVER,
+            unselected_color=CARD2, unselected_hover_color=ACCENT_DIM,
+            text_color=TEXT, font=self.f_body, command=self._on_type_seg,
+        )
+        self.seg_type.pack(fill="x")
+        self.seg_type.set("Notebook" if self.var_type.get() == "notebook" else "Desktop")
+        ctk.CTkLabel(
+            inner, text="Notebook envia só com o carregador; Desktop envia sempre.",
+            text_color=SUB, font=self.f_sub, fg_color="transparent", anchor="w",
+        ).pack(fill="x", pady=(4, 0))
 
-        cols = tk.Frame(inner, bg=CARD)
+        cols = ctk.CTkFrame(inner, fg_color="transparent")
         cols.pack(fill="x", pady=(6, 0))
-        left = tk.Frame(cols, bg=CARD)
+        left = ctk.CTkFrame(cols, fg_color="transparent")
         left.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        right = tk.Frame(cols, bg=CARD)
+        right = ctk.CTkFrame(cols, fg_color="transparent")
         right.pack(side="left", fill="x", expand=True, padx=(8, 0))
         self.var_cpu = self._entry(left, "TDP do processador (W)", self.cfg["cpuTdpW"])
         self.var_base = self._entry(left, "Base: placa/periféricos (W)", self.cfg["baseWatts"])
         self.var_mon_n = self._entry(right, "Monitores (qtd)", self.cfg["monitorCount"])
         self.var_mon_w = self._entry(right, "W por monitor", self.cfg["monitorWattsEach"])
-        self.var_interval = tk.StringVar(value=str(self.cfg["intervalSec"]))
+        self.var_interval = self.ctk.StringVar(value=str(self.cfg["intervalSec"]))
         self.var_api_manual = self._entry(inner, "Endereço do servidor (vazio = detectado na rede)", "")
 
-        self.var_auto = tk.BooleanVar(value=True)
-        tk.Checkbutton(
+        self.var_auto = self.ctk.BooleanVar(value=True)
+        ctk.CTkSwitch(
             inner, text="Iniciar com o Windows (serviço em segundo plano)",
-            variable=self.var_auto, bg=CARD, fg=TEXT, activebackground=CARD, activeforeground=TEXT,
-            selectcolor=CARD2, font=("Segoe UI", 11, "bold"), anchor="w",
-        ).pack(anchor="w", pady=(12, 0))
-        tk.Button(
+            variable=self.var_auto, onvalue=True, offvalue=False,
+            progress_color=ACCENT, button_color="#DDE8DF", button_hover_color="#FFFFFF",
+            text_color=TEXT, font=ctk.CTkFont("Segoe UI", 12, "bold"),
+            fg_color=CARD2,
+        ).pack(anchor="w", pady=(10, 0))
+        ctk.CTkLabel(
+            inner, text="Atividade recente", text_color=SUB, font=self.f_sub,
+            fg_color="transparent", anchor="w",
+        ).pack(fill="x", pady=(14, 4))
+        self.log_text = ctk.CTkTextbox(
+            inner, height=76, corner_radius=12, fg_color=ENTRY,
+            border_width=1, border_color=BORDER, text_color=SUB,
+            font=self.f_mono, wrap="word",
+        )
+        self.log_text.pack(fill="x")
+        self.log_text.configure(state="disabled")
+        ctk.CTkButton(
             inner, text="Fechar", command=self._close_settings,
-            bg=ACCENT, fg="#0A0E0C", activebackground=ACCENT, relief="flat",
-            font=("Segoe UI", 11, "bold"), padx=22, pady=7, cursor="hand2",
-        ).pack(anchor="e", pady=(14, 0))
+            height=42, corner_radius=12, fg_color=ACCENT, hover_color=ACCENT_HOVER,
+            text_color="#08120A", font=ctk.CTkFont("Segoe UI", 13, "bold"),
+        ).pack(anchor="e", pady=(10, 0))
+
+    def _on_type_seg(self, value):
+        self.var_type.set("notebook" if value == "Notebook" else "desktop")
 
     def _open_settings(self):
         self.settings_modal.deiconify()
         self.settings_modal.lift()
+        self.settings_modal.focus_force()
         set_dark_titlebar(self.settings_modal)
 
     def _close_settings(self):
@@ -943,10 +1025,10 @@ class AgentApp:
         if manual:
             self.var_api.set(manual)
             self.var_server.set(f"manual: {manual}")
-            self.server_label.configure(fg=ACCENT)
+            self.server_label.configure(text_color=ACCENT)
         self.var_auto_label.set(
-            "Iniciar com o Windows: ligado (Ajustes)" if self.var_auto.get()
-            else "Iniciar com o Windows: desligado (Ajustes)"
+            "Iniciar com o Windows: ligado" if self.var_auto.get()
+            else "Iniciar com o Windows: desligado"
         )
         self.settings_modal.withdraw()
 
@@ -957,15 +1039,15 @@ class AgentApp:
             if url:
                 self.var_api.set(url)
                 self.var_server.set(f"✓ conectado: {url}")
-                self.server_label.configure(fg=ACCENT)
+                self.server_label.configure(text_color=ACCENT)
             else:
                 self.var_server.set("✗ não encontrado — verifique a rede")
-                self.server_label.configure(fg=DANGER)
+                self.server_label.configure(text_color=DANGER)
         self.root.after(0, done)
 
     def _on_discover_manual(self):
         self.var_server.set("procurando na rede...")
-        self.server_label.configure(fg=SUB)
+        self.server_label.configure(text_color=SUB)
         threading.Thread(target=self._discover_async, daemon=True).start()
 
     def _autodetect(self):
@@ -980,6 +1062,7 @@ class AgentApp:
                     self.var_cpu.set(str(tdp))
                     self.var_mon_n.set(str(mons))
                     self.var_type.set(dtype)
+                    self.seg_type.set("Notebook" if dtype == "notebook" else "Desktop")
                     if dtype == "notebook":
                         self.var_base.set("5")
                         self.var_mon_w.set("5")
@@ -1011,10 +1094,14 @@ class AgentApp:
         return cfg
 
     def _set_running(self, running, label=None):
-        self.status_label.configure(fg=ACCENT if running else SUB)
-        self.status_var.set(f"● {label}" if label else ("● Rodando" if running else "● Parado"))
-        self.var_power.set("⏻  TRANSMITINDO — toque para parar" if running else "⏻  CONECTAR E INICIAR")
-        self.btn_power.configure(bg=DANGER if running else ACCENT, fg="#0A0E0C")
+        self.status_pill.configure(text_color=ACCENT if running else SUB)
+        self.var_status.set(f"● {label}" if label else ("● Rodando" if running else "● Parado"))
+        self.var_power.set("⏻   TRANSMITINDO — toque para parar" if running else "⏻   CONECTAR E INICIAR")
+        self.btn_power.configure(
+            fg_color=DANGER if running else ACCENT,
+            hover_color="#FF9A9A" if running else ACCENT_HOVER,
+            text_color="#1A0A0A" if running else "#08120A",
+        )
 
     def _on_power(self):
         if self.runner and self.runner.thread and self.runner.thread.is_alive():
@@ -1145,7 +1232,6 @@ class AgentApp:
 
 
 
-
 # --------------------------------------------------------------------- main
 
 def service_main():
@@ -1212,9 +1298,13 @@ def main():
         print("EnergyHub Agent — abra o .exe para o painel grafico.")
         print("Uso: EnergyHubAgent.exe [--service|--dry-run]")
         return 0
-    import tkinter as tk
+    try:
+        import customtkinter as ctk
+    except ModuleNotFoundError:
+        print("CustomTkinter nao instalado. Rode: pip install customtkinter")
+        return 1
 
-    root = tk.Tk()
+    root = ctk.CTk()
     AgentApp(root)
     root.mainloop()
     return 0
