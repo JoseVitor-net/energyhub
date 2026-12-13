@@ -11,19 +11,28 @@ export interface PowerSample {
 }
 
 export function integrateKwh(
-  samples: PowerSample[],
+  samples: Array<PowerSample & { deviceId?: string }>,
   from: Date,
   to: Date,
   maxGapMs = DEFAULT_MAX_GAP_MS,
 ): number {
-  const sorted = [...samples]
-    .filter((s) => s.timestamp >= from && s.timestamp <= to)
-    .sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+  // Per-device integration, then summed (never across devices).
+  const byDevice = new Map<string, PowerSample[]>();
+  for (const s of samples) {
+    if (s.timestamp < from || s.timestamp > to) continue;
+    const key = s.deviceId ?? 'single';
+    const list = byDevice.get(key) ?? [];
+    list.push(s);
+    byDevice.set(key, list);
+  }
   let kwh = 0;
-  for (let i = 1; i < sorted.length; i++) {
-    const dtMs = sorted[i].timestamp.getTime() - sorted[i - 1].timestamp.getTime();
-    if (dtMs <= 0 || dtMs > maxGapMs) continue;
-    kwh += (((sorted[i - 1].watts + sorted[i].watts) / 2) * dtMs) / 3_600_000 / 1000;
+  for (const list of byDevice.values()) {
+    const sorted = [...list].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+    for (let i = 1; i < sorted.length; i++) {
+      const dtMs = sorted[i].timestamp.getTime() - sorted[i - 1].timestamp.getTime();
+      if (dtMs <= 0 || dtMs > maxGapMs) continue;
+      kwh += (((sorted[i - 1].watts + sorted[i].watts) / 2) * dtMs) / 3_600_000 / 1000;
+    }
   }
   return kwh;
 }

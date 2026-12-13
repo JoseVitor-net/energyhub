@@ -56,10 +56,12 @@ export default function OverviewPage() {
 
   const hourly = useMemo(
     () =>
-      bucketize(samples, todayStart, addDays(todayStart, 1), 3_600_000, fmtHourLabel).map(b => ({
-        label: b.label,
-        value: Math.round(b.avgWatts),
-      })),
+      bucketize(samples, todayStart, addDays(todayStart, 1), 3_600_000, fmtHourLabel)
+        .filter(b => new Date(b.start) <= new Date())
+        .map(b => ({
+          label: b.label,
+          value: Math.round(b.avgWatts),
+        })),
     [samples, todayStart],
   );
 

@@ -12,7 +12,11 @@ export function sortSamples(samples: TelemetrySample[]): TelemetrySample[] {
   return [...samples].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 }
 
-/** Integrate watts over [from, to] into kWh (trapezoidal rule). */
+/**
+ * Integrate watts over [from, to] into kWh (trapezoidal rule).
+ * Always per-device, then summed — trapezoids across different devices
+ * would be meaningless.
+ */
 export function integrateKwh(
   samples: TelemetrySample[],
   from: Date,
@@ -21,18 +25,25 @@ export function integrateKwh(
 ): number {
   const fromMs = from.getTime();
   const toMs = to.getTime();
-  const inWindow = sortSamples(samples).filter(s => {
+  const byDevice = new Map<string, TelemetrySample[]>();
+  for (const s of samples) {
     const t = new Date(s.timestamp).getTime();
-    return t >= fromMs && t <= toMs;
-  });
+    if (t < fromMs || t > toMs) continue;
+    const list = byDevice.get(s.deviceId) ?? [];
+    list.push(s);
+    byDevice.set(s.deviceId, list);
+  }
   let kwh = 0;
-  for (let i = 1; i < inWindow.length; i++) {
-    const prev = inWindow[i - 1];
-    const curr = inWindow[i];
-    const dtMs = new Date(curr.timestamp).getTime() - new Date(prev.timestamp).getTime();
-    if (dtMs <= 0 || dtMs > maxGapMs) continue;
-    const avgWatts = (prev.watts + curr.watts) / 2;
-    kwh += (avgWatts * dtMs) / 3_600_000 / 1000;
+  for (const list of byDevice.values()) {
+    const sorted = sortSamples(list);
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      const curr = sorted[i];
+      const dtMs = new Date(curr.timestamp).getTime() - new Date(prev.timestamp).getTime();
+      if (dtMs <= 0 || dtMs > maxGapMs) continue;
+      const avgWatts = (prev.watts + curr.watts) / 2;
+      kwh += (avgWatts * dtMs) / 3_600_000 / 1000;
+    }
   }
   return kwh;
 }

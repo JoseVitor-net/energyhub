@@ -27,6 +27,17 @@ describe('integrateKwh', () => {
   it('lacuna longa (offline) não inventa energia', () => {
     expect(integrateKwh([sample('a', 0, 5000), sample('a', 119, 5000)], from, to)).toBe(0);
   });
+
+  it('integra por dispositivo e soma (nunca entre devices)', () => {
+    const samples = [
+      sample('a', 0, 1000),
+      sample('b', 0, 500),
+      sample('a', 60, 1000),
+      sample('b', 60, 500),
+    ];
+    // a: 1 kWh/h, b: 0,5 kWh/h -> 1,5 kWh (trapezoides cruzados dariam ~0)
+    expect(integrateKwh(samples, from, to)).toBeCloseTo(1.5, 6);
+  });
 });
 
 describe('bucketize', () => {

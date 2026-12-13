@@ -215,7 +215,7 @@ export function AnimatedNumber({value, format}: {value: number; format: (v: numb
     const duration = 450;
     let raf = 0;
     const step = (t: number) => {
-      const p = Math.min(1, (t - start) / duration);
+      const p = Math.max(0, Math.min(1, (t - start) / duration));
       const eased = 1 - Math.pow(1 - p, 3);
       setDisplay(from + (value - from) * eased);
       if (p < 1) raf = requestAnimationFrame(step);
