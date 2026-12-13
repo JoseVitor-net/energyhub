@@ -10,6 +10,7 @@ import {addDevice, updateDevice, useEnergyStore} from '../lib/store';
 import {DEVICE_CATEGORIES, INTEGRATION_SOURCES} from '../lib/types';
 import type {TelemetrySource} from '../lib/types';
 import {PageFrame, PageHeader} from '../components/widgets';
+import {pairMidea} from '../lib/api';
 
 /**
  * Device create/edit form — frame adapted from the Astryx `contact-form`
@@ -28,6 +29,12 @@ export default function DeviceFormPage() {
   const [model, setModel] = useState(existing?.model ?? '');
   const [category, setCategory] = useState(existing?.category ?? '');
   const [subtype, setSubtype] = useState(existing?.subtype ?? 'notebook');
+  const [pairEmail, setPairEmail] = useState('');
+  const [pairPassword, setPairPassword] = useState('');
+  const [pairRegion, setPairRegion] = useState('US');
+  const [pairIp, setPairIp] = useState('');
+  const [pairBusy, setPairBusy] = useState(false);
+  const [pairResult, setPairResult] = useState<{ok: boolean; text: string} | null>(null);
   const [externalId, setExternalId] = useState(existing?.externalId ?? '');
   const [protocol, setProtocol] = useState(existing?.protocol ?? '');
   const [source, setSource] = useState(existing?.source ?? 'manual');
@@ -221,6 +228,111 @@ export default function DeviceFormPage() {
                     }}
                   />
                 </HStack>
+              </VStack>
+            </Card>
+          ) : null}
+          {category === 'Climatização' ? (
+            <Card elevation="low">
+              <VStack gap={3}>
+                <Heading level={4} accessibilityLevel={3}>
+                  Vincular conta SmartHome (Midea)
+                </Heading>
+                <Text type="body" color="secondary">
+                  Para o conector Midea parear o ar-condicionado (protocolo V3), ele faz login uma vez na
+                  nuvem SmartHome com estas credenciais, busca token/key do aparelho e passa a falar só na
+                  rede local. A senha **não fica salva** no painel nem no conector — só o token do aparelho,
+                  no arquivo local do conector. Conta criada com Google? Defina uma senha para o mesmo
+                  e-mail dentro do app SmartHome (conta → segurança) e use e-mail+senha aqui.
+                </Text>
+                <HStack gap={3}>
+                  <TextInput
+                    label="E-mail SmartHome"
+                    type="email"
+                    placeholder="voce@exemplo.com"
+                    value={pairEmail}
+                    onChange={setPairEmail}
+                    autoComplete="username"
+                    width="100%"
+                  />
+                  <TextInput
+                    label="Senha SmartHome"
+                    type="password"
+                    placeholder="Senha da conta"
+                    value={pairPassword}
+                    onChange={setPairPassword}
+                    autoComplete="current-password"
+                    width="100%"
+                  />
+                </HStack>
+                <HStack gap={3}>
+                  <Selector
+                    label="Região da conta"
+                    options={[
+                      {value: 'US', label: 'Américas (US)'},
+                      {value: 'DE', label: 'Europa (DE)'},
+                      {value: 'KR', label: 'Ásia (KR)'},
+                    ]}
+                    value={pairRegion}
+                    onChange={v => setPairRegion(v ?? 'US')}
+                    width="100%"
+                  />
+                  <TextInput
+                    label="IP do ar-condicionado"
+                    placeholder="Opcional (ex.: 192.168.0.58)"
+                    value={pairIp}
+                    onChange={setPairIp}
+                    isOptional
+                    description="Vazio = usa o IP configurado no conector."
+                    width="100%"
+                  />
+                </HStack>
+                <HStack gap={2}>
+                  <Button
+                    label="Conectar e parear"
+                    variant="primary"
+                    isLoading={pairBusy}
+                    onClick={async () => {
+                      const token = localStorage.getItem('energyhub.accessToken');
+                      if (!token) {
+                        setPairResult({
+                          ok: false,
+                          text: 'Entre primeiro com a sua conta EnergyHub (botão Conta) — o pareamento usa a API local.',
+                        });
+                        return;
+                      }
+                      if (!pairEmail.trim() || !pairPassword) {
+                        setPairResult({ok: false, text: 'Informe e-mail e senha SmartHome.'});
+                        return;
+                      }
+                      setPairBusy(true);
+                      setPairResult(null);
+                      const result = await pairMidea(token, {
+                        email: pairEmail.trim(),
+                        password: pairPassword,
+                        region: pairRegion,
+                        ip: pairIp.trim() || undefined,
+                      });
+                      setPairBusy(false);
+                      if (result?.ok && result.device) {
+                        setPairResult({
+                          ok: true,
+                          text: `Pareado: ${result.device.name ?? 'ar-condicionado'} em ${result.device.ip} (id ${result.device.id}). Salve o equipamento — a telemetria já está a caminho.`,
+                        });
+                      } else {
+                        setPairResult({
+                          ok: false,
+                          text: result?.error ?? 'Falha ao parear (timeout ou conector offline).',
+                        });
+                      }
+                    }}
+                  />
+                </HStack>
+                {pairResult ? (
+                  <Text type="body" color={pairResult.ok ? 'secondary' : 'secondary'}>
+                    {pairResult.ok ? '✓ ' : '✗ '}
+                    {pairResult.text}
+                  </Text>
+                ) : null}
               </VStack>
             </Card>
           ) : null}

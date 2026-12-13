@@ -133,6 +133,33 @@ export async function fetchApiTelemetry(
   }
 }
 
+export interface MideaPairApiResult {
+  ok: boolean;
+  error?: string;
+  device?: { ip: string; id: number; name: string | null; sn: string | null; type: number | null; version: number | null };
+}
+
+/**
+ * Asks the Midea connector (via API → MQTT) to cloud-pair the AC with the
+ * user's SmartHome credentials. The password is sent once to the local API
+ * and forwarded to the connector; neither persists it.
+ */
+export async function pairMidea(
+  token: string,
+  input: {email: string; password: string; region?: string; ip?: string},
+): Promise<MideaPairApiResult | null> {
+  try {
+    const res = await fetchWithTimeout('/integrations/midea/pair', 150000, {
+      method: 'POST',
+      headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
+      body: JSON.stringify(input),
+    });
+    return (await res.json()) as MideaPairApiResult;
+  } catch {
+    return null;
+  }
+}
+
 /** Subscribe to the API simulator/connector feed. Returns unsubscribe. */
 export async function subscribeApiTelemetry(
   onSample: (sample: ApiTelemetryPayload) => void,

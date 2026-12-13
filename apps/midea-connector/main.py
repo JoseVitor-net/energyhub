@@ -110,21 +110,21 @@ async def run_discover():
 
 # ------------------------------------------------------------------- pairing
 
-async def pair_and_connect():
+async def pair_and_connect(account_override=None, password_override=None, region_override=None, ip_override=None):
     """Discover+authenticate via cloud credentials; persist token/key."""
     from msmart.discover import Discover
 
-    ip = env("MIDEA_IP")
-    account = env("MIDEA_ACCOUNT")
-    password = env("MIDEA_PASSWORD")
-    region = env("MIDEA_CLOUD_REGION", "US")
+    ip = ip_override or env("MIDEA_IP")
+    account = account_override or env("MIDEA_ACCOUNT")
+    password = password_override or env("MIDEA_PASSWORD")
+    region = region_override or env("MIDEA_CLOUD_REGION", "US")
     if not ip:
         found = await run_discover()
         if not found:
-            raise SystemExit("Nenhum dispositivo Midea encontrado na LAN (modo --pair precisa de MIDEA_IP).")
+            raise RuntimeError("Nenhum dispositivo Midea encontrado na LAN (modo --pair precisa de MIDEA_IP).")
         ip = found[0]["ip"]
     if not account or not password:
-        raise SystemExit(
+        raise RuntimeError(
             "Para parear (V3) defina MIDEA_ACCOUNT e MIDEA_PASSWORD "
             "(conta do app SmartHome) no ambiente/arquivo .env.midea local."
         )
@@ -133,7 +133,7 @@ async def pair_and_connect():
         ip, account=account, password=password, region=region
     )
     if device is None:
-        raise SystemExit("discover_single nao retornou dispositivo (IP/rede errados?).")
+        raise RuntimeError("discover_single nao retornou dispositivo (IP/rede errados?).")
     token = getattr(device, "token", None)
     key = getattr(device, "key", None)
     # token/key podem vir como bytes ou str hex conforme a versao da lib
@@ -249,14 +249,94 @@ async def run_poll_loop():
     client.loop_start()
     log(f"MQTT conectado em {broker} — publicando em energyhub/{external_id}/telemetry")
 
-    device = await connect_device()
+    loop = asyncio.get_running_loop()
+    device = None
+
+    async def handle_pair_request(payload):
+        request_id = str(payload.get("requestId") or "")
+        result_topic = f"energyhub/midea/pair-result/{request_id}"
+        try:
+            paired = await pair_and_connect(
+                account_override=payload.get("email") or None,
+                password_override=payload.get("password") or None,
+                region_override=payload.get("region") or None,
+                ip_override=payload.get("ip") or None,
+            )
+            nonlocal_device[0] = paired
+            client.publish(
+                result_topic,
+                json.dumps(
+                    {
+                        "requestId": request_id,
+                        "ok": True,
+                        "device": {
+                            "ip": paired.ip,
+                            "id": paired.id,
+                            "name": paired.name,
+                            "sn": paired.sn,
+                            "type": int(paired.type) if paired.type is not None else None,
+                            "version": paired.version,
+                        },
+                    }
+                ),
+            )
+            log(f"pareamento concluido via painel (request {request_id})")
+        except Exception as exc:
+            client.publish(
+                result_topic,
+                json.dumps({"requestId": request_id, "ok": False, "error": str(exc)[:300]}),
+            )
+            log(f"pareamento via painel falhou (request {request_id}): {exc}")
+
+    nonlocal_device = [None]
+
+    def on_message(_client, _userdata, msg):
+        if msg.topic != "energyhub/midea/pair-request":
+            return
+        try:
+            payload = json.loads(msg.payload.decode())
+        except Exception:
+            return
+        asyncio.run_coroutine_threadsafe(handle_pair_request(payload), loop)
+
+    client.on_message = on_message
+    client.subscribe("energyhub/midea/pair-request")
+    log("escuta de pareamento ativa em energyhub/midea/pair-request")
+
     try:
-        await device.get_capabilities()
-    except Exception as exc:  # capabilities are best-effort
-        log(f"capabilities indisponiveis: {exc}")
+        device = await connect_device()
+    except SystemExit as exc:
+        log(f"{exc} Aguardando pareamento pelo painel ou via --pair.")
+        device = None
+    except Exception as exc:
+        log(f"conexao inicial falhou ({exc}) — aguardando pareamento pelo painel.")
+        device = None
+    if device is not None:
+        nonlocal_device[0] = device
+        try:
+            await device.get_capabilities()
+        except Exception as exc:  # capabilities are best-effort
+            log(f"capabilities indisponiveis: {exc}")
 
     while True:
         tick += 1
+        if nonlocal_device[0] is not None and device is None:
+            device = nonlocal_device[0]
+            nonlocal_device[0] = None
+            try:
+                await device.get_capabilities()
+            except Exception:
+                pass
+            log("aparelho conectado via pareamento — iniciando polling")
+        if device is None:
+            try:
+                device = await connect_device()
+                await device.get_capabilities()
+            except (Exception, SystemExit) as exc:
+                if tick % 4 == 1:
+                    log(f"aguardando pareamento/dispositivo ({exc})")
+                await asyncio.sleep(interval)
+                continue
         try:
             await device.refresh()
             state = summarize(device)
@@ -293,12 +373,8 @@ async def run_poll_loop():
             )
             log(f"ok {payload['watts']}W [{source}] power={state.get('power')} modo={state.get('mode')} indoor={state.get('indoor_temperature')}C alvo={state.get('target_temperature')}C freq={state.get('compressor_frequency')}")
         except Exception as exc:
-            log(f"poll falhou ({exc}) — reconectando em {interval}s")
-            try:
-                device = await connect_device()
-                await device.get_capabilities()
-            except Exception as exc2:
-                log(f"reconexao falhou: {exc2}")
+            log(f"poll falhou ({exc}) — voltando a aguardar/reconectar")
+            device = None
         await asyncio.sleep(interval)
 
 
@@ -308,7 +384,11 @@ async def main():
     if "--discover" in args:
         await run_discover()
     elif "--pair" in args:
-        await pair_and_connect()
+        try:
+            await pair_and_connect()
+        except RuntimeError as exc:
+            log(f"pair falhou: {exc}")
+            raise SystemExit(1) from exc
     else:
         await run_poll_loop()
 

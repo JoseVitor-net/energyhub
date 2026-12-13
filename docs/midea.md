@@ -31,6 +31,12 @@ docker compose --profile midea up -d midea-connector
 
 > Credenciais SmartHome ficam **somente** nos arquivos locais ignorados pelo git (`.env.midea`, `state/midea-state.json`). Nunca commite nem cole em chat.
 
+## Pareamento pelo painel (recomendado)
+
+Com o conector rodando (`docker compose --profile midea up -d midea-connector`, mesmo sem estar pareado), abra **Equipamentos → Novo equipamento**, categoria **Climatização**, e use o card **“Vincular conta SmartHome (Midea)”**: informe e-mail/senha da conta SmartHome (região Américas, IP do aparelho opcional) e clique **Conectar e parear**. O painel chama `POST /integrations/midea/pair` (JWT), a API repassa via MQTT local ao conector, que faz login na nuvem, busca token/key, **salva só token/key** no estado local e devolve o resultado à tela — a senha não fica salva em nenhum dos dois lados.
+
+Conta criada com **Google** no app SmartHome: a API de nuvem da Midea só aceita e-mail+senha (o login Google é interno do app). Defina uma senha para o mesmo e-mail dentro do SmartHome (perfil → segurança da conta / “esqueci a senha” usando o e-mail) e pareie com e-mail+essa senha.
+
 ## Cadastre o equipamento no painel
 
 Equipamentos → Novo equipamento:
