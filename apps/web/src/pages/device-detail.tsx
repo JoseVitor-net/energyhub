@@ -201,7 +201,7 @@ export default function DeviceDetailPage() {
               hasHover
               emptyState={
                 <Text type="supporting" color="secondary">
-                  Nenhuma medição ainda. Registre uma leitura manual ou ative o simulador.
+                  Nenhuma medição ainda. Registre uma leitura manual ou conecte um agente/integração.
                 </Text>
               }
             />

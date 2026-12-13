@@ -44,7 +44,7 @@ export default function SettingsPage() {
     <PageFrame>
       <PageHeader
         title="Configurações"
-        description="Tarifa, simulador de demonstração, integração com a API e conta."
+        description="Tarifa de energia, agente Windows, integração com a API e conta."
       />
 
       <Card>
@@ -111,16 +111,16 @@ export default function SettingsPage() {
                   ? 'Verificando API…'
                   : health.data
                     ? 'API conectada'
-                    : 'API indisponível — modo local'
+                    : 'API indisponível — sem dados ao vivo'
               }
               variant={health.data ? 'success' : 'warning'}
             />
             <Badge label="WebSocket: telemetria ao vivo" variant="info" />
           </HStack>
           <Text type="body" color="secondary">
-            Sem a API, o EnergyHub roda 100% no navegador com o simulador local
-            (localStorage). Com a API de pé (`docker compose up`), a telemetria
-            do backend é mesclada por identificador do equipamento.
+            A telemetria chega pelo backend (`docker compose up`): agente Windows,
+            MQTT/Tasmota/Shelly/ESPHome e Midea. Sem a API, o painel fica sem
+            dados ao vivo — nada é simulado.
           </Text>
           <VStack gap={2}>
             <Text type="body" weight="semibold">

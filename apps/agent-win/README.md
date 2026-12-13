@@ -24,7 +24,7 @@ Pré-requisitos: Python 3.11+ com Tkinter (incluso no instalador oficial do Wind
 cd apps\agent-win
 python main.py --dry-run   # testa coleta de métricas sem enviar
 python -m pip install pyinstaller customtkinter
-python -m PyInstaller --onefile --windowed --name EnergyHubAgent --collect-all customtkinter --distpath dist main.py
+python -m PyInstaller --onefile --windowed --name EnergyHubAgent --icon energyhub.ico --add-data "energyhub.ico;." --collect-all customtkinter --distpath dist main.py
 copy dist\EnergyHubAgent.exe ..\web\public\agent\EnergyHubAgent.exe
 ```
 

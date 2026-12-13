@@ -1305,6 +1305,11 @@ def main():
         return 1
 
     root = ctk.CTk()
+    try:
+        base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+        root.iconbitmap(str(base / "energyhub.ico"))
+    except Exception:
+        pass
     AgentApp(root)
     root.mainloop()
     return 0

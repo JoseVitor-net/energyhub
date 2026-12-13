@@ -18,7 +18,6 @@ export type ConnectionStatus = 'online' | 'offline' | 'unknown';
 
 /** Future connector families (F10 spec §10) — only the contract exists today. */
 export const INTEGRATION_SOURCES: Array<{value: TelemetrySource; label: string}> = [
-  {value: 'simulator', label: 'Simulador'},
   {value: 'manual', label: 'Manual'},
   {value: 'rest', label: 'API REST'},
   {value: 'mqtt', label: 'MQTT'},

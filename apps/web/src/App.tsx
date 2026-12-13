@@ -40,7 +40,7 @@ import {fmtWatts} from './lib/format';
 import {currentTotalWatts} from './lib/energy';
 
 const NAV_ITEMS = [
-  {path: '/', label: 'Overview', icon: HomeIcon},
+  {path: '/', label: 'Visão geral', icon: HomeIcon},
   {path: '/monitoramento', label: 'Monitoramento energético', icon: BoltIcon},
   {path: '/equipamentos', label: 'Equipamentos', icon: CpuChipIcon},
   {path: '/historico', label: 'Histórico', icon: ClockIcon},

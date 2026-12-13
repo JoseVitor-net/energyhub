@@ -99,7 +99,7 @@ export default function HistoryPage() {
           ]}
           value={deviceId ?? 'all'}
           onChange={setDeviceId}
-          width="100%"
+          width={320}
         />
       </HStack>
 
