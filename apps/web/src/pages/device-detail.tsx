@@ -122,6 +122,14 @@ export default function DeviceDetailPage() {
     {label: 'Fabricante', value: device.manufacturer || '—'},
     {label: 'Modelo', value: device.model || '—'},
     {label: 'Categoria', value: device.category},
+    ...(device.subtype
+      ? [
+          {
+            label: 'Tipo de computador',
+            value: device.subtype === 'notebook' ? 'Notebook' : 'Computador (desktop)',
+          },
+        ]
+      : []),
     {label: 'Identificador', value: device.externalId},
     {label: 'Protocolo', value: device.protocol},
     {label: 'Fonte dos dados', value: device.source === 'simulator' ? 'Simulador' : device.source},

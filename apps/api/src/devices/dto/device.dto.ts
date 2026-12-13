@@ -45,6 +45,11 @@ export class CreateDeviceDto {
   @IsString()
   category?: string;
 
+  /** Computadores: 'notebook' | 'desktop'. */
+  @IsOptional()
+  @IsString()
+  subtype?: string;
+
   @IsString()
   externalId!: string;
 
@@ -78,6 +83,10 @@ export class UpdateDeviceDto {
   @IsOptional()
   @IsString()
   category?: string;
+
+  @IsOptional()
+  @IsString()
+  subtype?: string;
 
   @IsOptional()
   @IsString()

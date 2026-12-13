@@ -44,6 +44,7 @@ model Device {
   manufacturer     String            @default("")
   model            String            @default("")
   category         String            @default("Outros")
+  subtype          String?
   externalId       String
   protocol         String            @default("Manual")
   source           DeviceSource      @default(MANUAL)

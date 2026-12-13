@@ -40,6 +40,8 @@ export interface Device {
   manufacturer: string;
   model: string;
   category: string;
+  /** Computadores: 'notebook' | 'desktop'. */
+  subtype?: string;
   externalId: string;
   protocol: string;
   source: TelemetrySource;
@@ -83,6 +85,7 @@ export const DEVICE_CATEGORIES = [
   'Lavanderia',
   'Iluminação',
   'Entretenimento',
+  'Computadores',
   'Escritório',
   'Energia solar',
   'Outros',

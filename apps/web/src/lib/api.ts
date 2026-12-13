@@ -94,6 +94,7 @@ export interface ApiDeviceRecord {
   manufacturer: string;
   model: string;
   category: string;
+  subtype?: string | null;
   externalId: string;
   protocol: string;
   source: TelemetrySource;

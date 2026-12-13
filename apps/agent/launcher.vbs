@@ -5,4 +5,6 @@ Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
 dir = fso.GetParentFolderName(WScript.ScriptFullName)
 shell.CurrentDirectory = dir
-shell.Run "node.exe """ & dir & "\agent.mjs""", 0, False
+' Wait=True keeps this script (the task action) alive with the agent, so
+' Stop-ScheduledTask actually terminates the agent process tree.
+shell.Run "node.exe """ & dir & "\agent.mjs""", 0, True

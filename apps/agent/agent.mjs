@@ -11,10 +11,16 @@
  *
  * Honesty note: most PCs don't expose whole-system watts on AC power. CPU
  * power is ESTIMATED from the configured TDP x utilization there; an NVIDIA
- * GPU reports real board power via nvidia-smi when present. On battery
- * (laptops), discharge watts are MEASURED from root\wmi capacity deltas.
- * Tune `cpuTdpW`, `baseWatts` and `monitorCount` in agent.config.json.
- * For laboratory accuracy on AC, measure the PC on a smart plug.
+ * GPU reports real board power via nvidia-smi when present. Tune `cpuTdpW`,
+ * `baseWatts` and `monitorCount` in agent.config.json. For laboratory
+ * accuracy on AC, measure the PC on a smart plug.
+ *
+ * Two device types (`deviceType` in config):
+ * - "desktop": no battery, always on AC — always sends telemetry.
+ * - "notebook": home energy is only consumed with the charger plugged in.
+ *   On battery it sends NOTHING (house draw = 0). On AC it sends the system
+ *   estimate plus the real battery-charging power (root\wmi slope) while
+ *   charging.
  */
 import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -209,17 +215,24 @@ async function collectBattery() {
   };
 }
 
-/** Discharge watts from capacity history (needs a >=45s-old sample). */
-function batteryDischargeWatts(history, now) {
-  const candidates = history.filter((h) => now - h.t >= 45_000 && now - h.t <= 240_000 && h.discharging);
+/**
+ * Signed battery slope from capacity history (needs a >=45s-old sample):
+ * positive = discharging watts, negative = charging watts (absolute returned
+ * by callers). Null when the window is too short/noisy.
+ */
+function batterySlopeWatts(history, now) {
+  const candidates = history.filter((h) => now - h.t >= 45_000 && now - h.t <= 240_000);
   if (candidates.length === 0) return null;
   const old = candidates[0]; // oldest within the window -> best slope
   const current = history[history.length - 1];
-  if (!current?.discharging) return null;
-  const deltaMwh = old.remainingMwh - current.remainingMwh;
   const hours = (now - old.t) / 3_600_000;
-  if (deltaMwh < 0 || hours <= 0) return null;
+  if (hours <= 0) return null;
+  const deltaMwh = old.remainingMwh - current.remainingMwh;
   return Math.round(((deltaMwh / 1000) / hours) * 10) / 10;
+}
+
+function isNotebook(config) {
+  return (config.deviceType ?? 'desktop') === 'notebook';
 }
 
 // ------------------------------------------------------------------- API
@@ -254,7 +267,7 @@ async function login(config) {
     '/auth/login',
     { method: 'POST', body: { email: config.email, password: config.password } },
   );
-  if (res.status !== 200) throw new Error(`login falhou (HTTP ${res.status})`);
+  if (res.status !== 200 && res.status !== 201) throw new Error(`login falhou (HTTP ${res.status})`);
   config.accessToken = res.json.accessToken;
   saveConfig(config);
   return config;
@@ -285,13 +298,28 @@ async function ensureToken(config, { registerIfNeeded = false } = {}) {
 }
 
 async function ensureDevice(config) {
-  if (config.deviceId) return config;
+  if (config.deviceId) {
+    // Keep subtype/category in sync on the already-registered device.
+    if (config.deviceType) {
+      await apiFetch(config, `/devices/${config.deviceId}`, {
+        method: 'PATCH',
+        body: { connectionStatus: 'online', subtype: config.deviceType, category: 'Computadores' },
+      }).catch(() => {});
+    }
+    return config;
+  }
   const list = await apiFetch(config, '/devices');
   if (list.status === 200 && Array.isArray(list.json)) {
     const found = list.json.find((d) => d.externalId === config.externalId);
     if (found) {
       config.deviceId = found.id;
       saveConfig(config);
+      if (config.deviceType) {
+        await apiFetch(config, `/devices/${found.id}`, {
+          method: 'PATCH',
+          body: { connectionStatus: 'online', subtype: config.deviceType, category: 'Computadores' },
+        });
+      }
       return config;
     }
   }
@@ -301,9 +329,10 @@ async function ensureDevice(config) {
       name: config.deviceName,
       manufacturer: 'PC Windows',
       model: os.cpus()[0]?.model ?? 'Windows',
-      category: 'Escritório',
+      category: 'Computadores',
       externalId: config.externalId,
       protocol: 'Agente Windows',
+      subtype: config.deviceType ?? 'desktop',
       source: 'windows-agent',
     },
   });
@@ -377,13 +406,18 @@ async function prompt(question, fallback) {
 
 async function setup(args) {
   const existing = loadConfig() ?? {};
+  const deviceTypeArg = args.type ?? args['device-type'] ?? args.deviceType;
+  if (deviceTypeArg && !['notebook', 'desktop'].includes(deviceTypeArg)) {
+    throw new Error(`--type deve ser notebook ou desktop (recebido: ${deviceTypeArg})`);
+  }
   const config = {
-    apiUrl: args.apiUrl ?? existing.apiUrl ?? 'http://localhost:3001',
-    email: args.email ?? existing.email ?? (await prompt('E-mail da conta EnergyHub', 'agent@energyhub.local')),
-    password: args.password ?? existing.password ?? (await prompt('Senha', 'TroqueEstaSenha')),
-    userName: args.name ?? existing.userName ?? 'Agente Windows',
-    deviceName: args.device ?? existing.deviceName ?? os.hostname(),
-    externalId: args.externalId ?? existing.externalId ?? defaultExternalId(),
+    apiUrl: args.apiUrl || existing.apiUrl || 'http://localhost:3001',
+    email: args.email || existing.email || (await prompt('E-mail da conta EnergyHub', 'agent@energyhub.local')),
+    password: args.password || existing.password || (await prompt('Senha', 'TroqueEstaSenha')),
+    userName: args.name || existing.userName || 'Agente Windows',
+    deviceName: args.device || existing.deviceName || os.hostname(),
+    externalId: args.externalId || existing.externalId || defaultExternalId(),
+    deviceType: deviceTypeArg || existing.deviceType || 'desktop',
     deviceId: existing.deviceId,
     accessToken: existing.accessToken,
     intervalSec: Number(args.interval ?? existing.intervalSec ?? 5),
@@ -410,26 +444,44 @@ async function tick(config, state) {
   try {
     const { cpuPct, gpu, watts: estimatedWatts } = await collectSample(config);
 
-    // Real battery discharge (laptops, unplugged) beats the TDP estimate.
     let watts = estimatedWatts;
-    let wattsSource = 'estimado';
+    let wattsSource = isNotebook(config) ? 'rede (estimado)' : 'estimado';
     let battery = null;
-    try {
-      battery = await collectBattery();
-    } catch {
-      battery = null;
-    }
-    if (battery && battery.remainingMwh != null) {
-      state.batteryHistory ??= [];
-      const nowMs = Date.now();
-      state.batteryHistory.push({ t: nowMs, ...battery });
-      state.batteryHistory = state.batteryHistory.filter((h) => nowMs - h.t <= 300_000);
-      const real = battery.discharging ? batteryDischargeWatts(state.batteryHistory, nowMs) : null;
-      if (real != null && real > 0) {
-        watts = real;
-        wattsSource = 'bateria (real)';
+
+    if (isNotebook(config)) {
+      // NOTEBOOK LOGIC: home (AC) energy is only consumed with the charger
+      // plugged in. On battery the house draw is zero — send nothing.
+      try {
+        battery = await collectBattery();
+      } catch {
+        battery = null;
+      }
+      if (battery && battery.remainingMwh != null) {
+        state.batteryHistory ??= [];
+        const nowMs = Date.now();
+        state.batteryHistory.push({ t: nowMs, ...battery });
+        state.batteryHistory = state.batteryHistory.filter((h) => nowMs - h.t <= 300_000);
+
+        if (!battery.powerOnline) {
+          if (!state.onBattery || nowMs - (state.lastBatteryLogAt ?? 0) > 120_000) {
+            log('Notebook na bateria — sem consumo da rede elétrica; nada a enviar.');
+            state.onBattery = true;
+            state.lastBatteryLogAt = nowMs;
+          }
+          return;
+        }
+        state.onBattery = false;
+
+        // On AC: system draw (estimate) + real charging power flowing into
+        // the battery (capacity slope), when actually charging.
+        const slope = batterySlopeWatts(state.batteryHistory, nowMs);
+        if (slope != null && slope < 0) {
+          watts = Math.round((estimatedWatts + Math.abs(slope)) * 10) / 10;
+          wattsSource = 'rede (estimado + carga real)';
+        }
       }
     }
+    // DESKTOP LOGIC: no battery — always plugged, always sends (estimate).
 
     const sample = {
       deviceId: config.deviceId,
@@ -468,8 +520,11 @@ async function main() {
 
   if (args['dry-run']) {
     const m = await collectSample(config ?? {});
-    const battery = await collectBattery().catch(() => null);
-    console.log(JSON.stringify({ ...m, battery }, null, 2));
+    const battery = isNotebook(config ?? {})
+      ? await collectBattery().catch(() => null)
+      : null;
+    const wouldSend = !(isNotebook(config ?? {}) && battery && !battery.powerOnline);
+    console.log(JSON.stringify({ ...m, battery, deviceType: config?.deviceType ?? 'desktop', wouldSendToPanel: wouldSend }, null, 2));
     return;
   }
 

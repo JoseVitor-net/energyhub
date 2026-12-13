@@ -35,6 +35,7 @@ export class DevicesService {
         manufacturer: dto.manufacturer ?? '',
         model: dto.model ?? '',
         category: dto.category ?? 'Outros',
+        subtype: dto.subtype ?? null,
         externalId: dto.externalId,
         protocol: dto.protocol ?? 'Manual',
         source: dto.source,

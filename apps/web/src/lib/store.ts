@@ -88,6 +88,7 @@ export interface DeviceInput {
   manufacturer: string;
   model: string;
   category: string;
+  subtype?: string;
   externalId: string;
   protocol: string;
   source: Device['source'];
@@ -159,6 +160,7 @@ export interface ApiDeviceLike {
   manufacturer: string;
   model: string;
   category: string;
+  subtype?: string | null;
   externalId: string;
   protocol: string;
   source: Device['source'];
@@ -181,6 +183,7 @@ export function upsertApiDevice(api: ApiDeviceLike): string {
     manufacturer: api.manufacturer ?? '',
     model: api.model ?? '',
     category: api.category ?? 'Outros',
+    subtype: api.subtype ?? undefined,
     externalId: api.externalId,
     protocol: api.protocol ?? '',
     source: api.source,
