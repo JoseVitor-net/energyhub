@@ -9,6 +9,7 @@ import { DevicesModule } from './devices/devices.module.js';
 import { TelemetryModule } from './telemetry/telemetry.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { SimulatorModule } from './simulator/simulator.module.js';
+import { MqttModule } from './mqtt/mqtt.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -30,6 +31,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     TelemetryModule,
     SettingsModule,
     SimulatorModule,
+    MqttModule,
   ],
   controllers: [AppController],
 })

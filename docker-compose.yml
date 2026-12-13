@@ -15,11 +15,22 @@ services:
       timeout: 5s
       retries: 10
 
+  mosquitto:
+    image: eclipse-mosquitto:2
+    command: ["mosquitto", "-c", "/mosquitto/config/mosquitto.conf"]
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - mosquitto-data:/mosquitto/data
+    ports:
+      - "1883:1883"
+
   api:
     build:
       context: ./apps/api
       dockerfile: Dockerfile
     environment:
+      MQTT_URL: mqtt://mosquitto:1883
+      MQTT_ENABLED: ${MQTT_ENABLED:-true}
       DATABASE_URL: postgresql://energyhub:${POSTGRES_PASSWORD:-energyhub}@postgres:5432/energyhub?schema=public
       JWT_SECRET: ${JWT_SECRET:-troque-em-producao-com-um-segredo-longo}
       SIMULATOR_ENABLED: ${SIMULATOR_ENABLED:-true}
@@ -44,3 +55,4 @@ services:
 
 volumes:
   pgdata:
+  mosquitto-data:

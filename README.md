@@ -72,7 +72,8 @@ Sem a API de pé, o front roda **standalone** com o simulador local (estado em `
 
 - Auth JWT (register/login, bcrypt, guard nas rotas de negócio).
 - CRUD de equipamentos; telemetria normalizada com **ingestão idempotente** (unique device+timestamp+source); resumo de energia/custo; settings singleton (tarifa).
-- Contrato de telemetria único para conectores futuros: `POST /telemetry {deviceId|deviceExternalId, timestamp, watts, voltageV?, currentA?, cumulativeKwh?, source}`. Fontes previstas no enum: `simulator, manual, tuya, mqtt, tasmota, esphome, shelly, tapo, midea, zigbee, matter, snmp, rest, windows-agent` — **nenhum conector real nesta fase**, só o contrato + simulador.
+- Contrato de telemetria único: `POST /telemetry {deviceId|deviceExternalId, timestamp, watts, voltageV?, currentA?, cumulativeKwh?, source}`. Fontes no enum: `simulator, manual, tuya, mqtt, tasmota, esphome, shelly, tapo, midea, zigbee, matter, snmp, rest, windows-agent`.
+- **MQTT ativo**: broker Mosquitto no compose + ponte de ingestão (genérico `energyhub/<id>/telemetry`, Tasmota `tele/<id>/SENSOR`, Shelly Gen1, ESPHome) — detalhes e exemplos em [`docs/mqtt.md`](docs/mqtt.md). Agente Windows (notebook só no carregador / desktop sempre) em [`apps/agent`](apps/agent/README.md).
 - Motor de energia: integração trapezoidal; lacunas longas (offline) não geram energia fictícia. W ≠ kWh em toda a UI/código.
 - WebSocket: evento `telemetry` a cada nova amostra.
 
@@ -109,7 +110,7 @@ cd apps/web && npx astryx doctor --built dist
 
 ## Limitações conhecidas / próximos passos
 
-- Conectores reais (Tuya, MQTT, Shelly…) e descoberta automática: **fases futuras** — a fronteira é o contrato `POST /telemetry` + enum de fontes.
+- Conectores cloud (Tuya, Tapo, Midea), Zigbee/Matter/SNMP e descoberta automática: **fases futuras** — a fronteira é o contrato `POST /telemetry` + enum de fontes. MQTT (Tasmota/ESPHome/Shelly/genérico) já está ativo.
 - Autenticação protege a API; o modo local do front usa sessão de demonstração no navegador quando a API está ausente.
 - Rollups/agregações materializadas entram quando o volume de amostras justificar; hoje agregamos na leitura (buckets por dispositivo).
 - Bundle inicial do front é grande (Astryx completo); code-splitting por rota é otimização futura.

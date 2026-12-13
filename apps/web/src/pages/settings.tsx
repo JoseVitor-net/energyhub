@@ -157,17 +157,31 @@ export default function SettingsPage() {
           </Text>
           <VStack gap={2}>
             <Text type="body" weight="semibold">
-              Conectores preparados (fases futuras)
+              Conectores ativos
             </Text>
             <HStack gap={2}>
-              {INTEGRATION_SOURCES.filter(s => s.value !== 'simulator' && s.value !== 'manual').map(s => (
-                <Badge key={s.value} label={s.label} variant="neutral" />
+              {INTEGRATION_SOURCES.filter(s =>
+                ['mqtt', 'tasmota', 'esphome', 'shelly', 'windows-agent', 'rest'].includes(s.value),
+              ).map(s => (
+                <Badge key={s.value} label={s.label} variant="success" />
               ))}
             </HStack>
             <Text type="supporting" color="secondary">
-              Todos publicam no mesmo contrato de telemetria normalizada —
-              nenhum conector real está ativo nesta fase.
+              Broker MQTT no ar (docker compose): dispositivos publicam em
+              energyhub/&lt;id&gt;/telemetry, Tasmota em tele/&lt;id&gt;/SENSOR, Shelly e
+              sensores ESPHome também. Cadastre o equipamento com o
+              Identificador = segmento do tópico. Detalhes em docs/mqtt.md.
             </Text>
+            <Text type="body" weight="semibold">
+              Em breve (contrato pronto)
+            </Text>
+            <HStack gap={2}>
+              {INTEGRATION_SOURCES.filter(s =>
+                ['tuya', 'tapo', 'midea', 'zigbee', 'matter', 'snmp'].includes(s.value),
+              ).map(s => (
+                <Badge key={s.value} label={s.label} variant="neutral" />
+              ))}
+            </HStack>
           </VStack>
         </VStack>
       </Card>
