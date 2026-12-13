@@ -636,7 +636,8 @@ def install_task_elevated():
         "$trigger = New-ScheduledTaskTrigger -AtStartup\n"
         "$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest\n"
         "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)\n"
-        "Register-ScheduledTask -TaskName 'EnergyHub Agent' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'EnergyHub Agent (Windows) - telemetria de energia' -Force | Out-Null\n",
+        "Register-ScheduledTask -TaskName 'EnergyHub Agent' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'EnergyHub Agent (Windows) - telemetria de energia' -Force | Out-Null\n"
+        "Start-ScheduledTask -TaskName 'EnergyHub Agent'\n",
         encoding="ascii",
     )
     import ctypes
@@ -705,13 +706,38 @@ def release_lock():
 
 BG = "#0A0E0C"
 CARD = "#121815"
-CARD2 = "#161E1A"
-ACCENT = "#2BE080"
+CARD2 = "#1A241F"
+ACCENT = "#9BE816"
+ACCENT_DIM = "#1E3312"
 TEXT = "#E9F6EF"
 SUB = "#9FB8AC"
 BORDER = "#24352D"
 ENTRY = "#0E1310"
 DANGER = "#F87171"
+
+
+def set_dark_titlebar(root):
+    """Force Windows 11 dark title bar matching the app background."""
+    try:
+        import ctypes
+
+        root.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+        if not hwnd:
+            hwnd = root.winfo_id()
+        # DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        value = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, 20, ctypes.byref(value), ctypes.sizeof(value)
+        )
+        # DWMWA_CAPTION_COLOR = 35 (COLORREF 0x00BBGGRR for #0A0E0C), TEXT_COLOR = 36
+        for attr, colorref in ((35, 0x000C0E0A), (36, 0x00EFF6E9)):
+            c = ctypes.c_int(colorref)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                hwnd, attr, ctypes.byref(c), ctypes.sizeof(c)
+            )
+    except Exception:
+        pass
 
 
 class AgentApp:
@@ -725,9 +751,11 @@ class AgentApp:
         self._had_config = CONFIG_PATH.exists()
         self.cfg = load_config()
         self.runner = None
+        self._mode = None  # None | 'gui' | 'task' | 'runkey'
         self.log_queue = queue.Queue()
         self._build()
         self.root.after(120, self._poll_log)
+        self.root.after(250, lambda: set_dark_titlebar(self.root))
         threading.Thread(target=self._autodetect, daemon=True).start()
         threading.Thread(target=self._discover_async, daemon=True).start()
 
@@ -744,6 +772,10 @@ class AgentApp:
                 self.log_text.insert("end", msg + "\n")
                 self.log_text.see("end")
                 self.log_text.configure(state="disabled")
+                if msg.startswith("ok "):
+                    parts = msg.split()
+                    if len(parts) > 1:
+                        self.var_watts.set(parts[1])
         except queue.Empty:
             pass
         self.root.after(150, self._poll_log)
@@ -767,39 +799,37 @@ class AgentApp:
         root = self.root
         root.title("EnergyHub Agent")
         root.configure(bg=BG)
-        root.geometry("560x780+60+20")
+        root.geometry("540x800+60+20")
         root.resizable(True, True)
 
         # header
         header = tk.Frame(root, bg=BG)
-        header.pack(fill="x", padx=22, pady=(12, 4))
-        tk.Label(header, text="⚡", bg=BG, fg=ACCENT, font=("Segoe UI", 26, "bold")).pack(side="left")
+        header.pack(fill="x", padx=22, pady=(14, 4))
+        tk.Label(header, text="⚡", bg=BG, fg=ACCENT, font=("Segoe UI", 24, "bold")).pack(side="left")
         titles = tk.Frame(header, bg=BG)
         titles.pack(side="left", padx=(8, 0))
-        tk.Label(titles, text="ENERGYHUB AGENT", bg=BG, fg=TEXT, font=("Segoe UI", 17, "bold")).pack(anchor="w")
-        tk.Label(titles, text="Energia deste PC no seu painel — em tempo real", bg=BG, fg=SUB, font=("Segoe UI", 10)).pack(anchor="w")
+        tk.Label(titles, text="ENERGYHUB AGENT", bg=BG, fg=TEXT, font=("Segoe UI", 16, "bold")).pack(anchor="w")
+        tk.Label(titles, text="Energia deste PC no seu painel", bg=BG, fg=SUB, font=("Segoe UI", 10)).pack(anchor="w")
         self.status_var = tk.StringVar(value="● Parado")
-        tk.Label(header, textvariable=self.status_var, bg=BG, fg=SUB, font=("Segoe UI", 11, "bold")).pack(side="right")
+        self.status_label = tk.Label(header, textvariable=self.status_var, bg=BG, fg=SUB, font=("Segoe UI", 11, "bold"))
+        self.status_label.pack(side="right")
 
         def card(title):
             outer = tk.Frame(root, bg=BORDER, padx=1, pady=1)
             outer.pack(fill="x", padx=22, pady=5)
             inner = tk.Frame(outer, bg=CARD)
             inner.pack(fill="both", expand=True, padx=1, pady=1)
-            tk.Label(inner, text=title, bg=CARD, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=14, pady=(7, 1))
+            tk.Label(inner, text=title, bg=CARD, fg=TEXT, font=("Segoe UI", 12, "bold")).pack(anchor="w", padx=14, pady=(8, 1))
             body = tk.Frame(inner, bg=CARD)
-            body.pack(fill="x", padx=14, pady=(0, 8))
+            body.pack(fill="x", padx=14, pady=(0, 9))
             return body
 
-        # conexao
+        # server status (auto-discovered) + login — only two fields user must fill
         body = card("Conexão com o EnergyHub")
         self.var_api = tk.StringVar(value=self.cfg["apiUrl"])
-        server_frame = tk.Frame(body, bg=CARD)
-        server_frame.pack(fill="x", pady=(6, 0))
-        tk.Label(server_frame, text="Servidor EnergyHub (detectado automaticamente na rede)", bg=CARD, fg=SUB, font=("Segoe UI", 9)).pack(anchor="w")
-        server_row = tk.Frame(server_frame, bg=CARD)
-        server_row.pack(fill="x", pady=(3, 0))
-        self.var_server = tk.StringVar(value="procurando na rede...")
+        server_row = tk.Frame(body, bg=CARD)
+        server_row.pack(fill="x", pady=(4, 0))
+        self.var_server = tk.StringVar(value="procurando o servidor na rede...")
         self.server_label = tk.Label(server_row, textvariable=self.var_server, bg=CARD, fg=ACCENT, font=("Segoe UI", 11, "bold"))
         self.server_label.pack(side="left")
         tk.Button(
@@ -810,24 +840,76 @@ class AgentApp:
         self.var_email = self._entry(body, "E-mail da sua conta EnergyHub", self.cfg["email"])
         self.var_pass = self._entry(body, "Senha", self.cfg["password"], show="●")
 
-        type_frame = tk.Frame(body, bg=CARD)
-        type_frame.pack(fill="x", pady=(10, 0))
-        tk.Label(type_frame, text="Tipo deste computador", bg=CARD, fg=SUB, font=("Segoe UI", 9)).pack(anchor="w")
+        # auto-detected profile summary (fields live in the settings modal)
+        profile_row = tk.Frame(root, bg=BG)
+        profile_row.pack(fill="x", padx=22, pady=(6, 0))
+        self.var_type_label = tk.StringVar(value="detectando este computador...")
+        tk.Label(profile_row, textvariable=self.var_type_label, bg=BG, fg=SUB, font=("Segoe UI", 10), wraplength=380, justify="left").pack(side="left")
+        tk.Button(
+            profile_row, text="⚙ Ajustes", command=self._open_settings,
+            bg=CARD2, fg=TEXT, activebackground=CARD2, relief="solid", bd=1,
+            highlightthickness=0, font=("Segoe UI", 10, "bold"), padx=12, pady=4, cursor="hand2",
+        ).pack(side="right")
+
+        # big power button (Grass-style)
+        power_wrap = tk.Frame(root, bg=BG)
+        power_wrap.pack(fill="x", padx=22, pady=(14, 2))
+        self.var_power = tk.StringVar(value="⏻  CONECTAR E INICIAR")
+        self.btn_power = tk.Button(
+            power_wrap, textvariable=self.var_power, command=self._on_power,
+            bg=ACCENT, fg="#0A0E0C", activebackground=ACCENT, activeforeground="#0A0E0C",
+            relief="flat", font=("Segoe UI", 15, "bold"), pady=12, cursor="hand2",
+        )
+        self.btn_power.pack(fill="x")
+        watts_row = tk.Frame(root, bg=BG)
+        watts_row.pack(fill="x", padx=22, pady=(4, 0))
+        self.var_watts = tk.StringVar(value="— W")
+        tk.Label(watts_row, text="Agora: ", bg=BG, fg=SUB, font=("Segoe UI", 11)).pack(side="left")
+        tk.Label(watts_row, textvariable=self.var_watts, bg=BG, fg=ACCENT, font=("Segoe UI", 16, "bold")).pack(side="left")
+        self.var_auto_label = tk.StringVar(value="Iniciar com o Windows: ligado (Ajustes)")
+        tk.Label(watts_row, textvariable=self.var_auto_label, bg=BG, fg=SUB, font=("Segoe UI", 9)).pack(side="right")
+
+        # log
+        body3 = card("Atividade")
+        self.log_text = tk.Text(
+            body3, height=5, bg=ENTRY, fg=SUB, relief="solid", bd=1,
+            highlightthickness=0, font=("Consolas", 9), state="disabled", wrap="word",
+        )
+        self.log_text.pack(fill="x")
+        tk.Label(root, text="Fechar esta janela não para o envio quando o serviço estiver instalado.", bg=BG, fg=SUB, font=("Segoe UI", 8)).pack(pady=(2, 10))
+        self._build_settings_modal()
+
+    def _build_settings_modal(self):
+        tk = self.tk
+        modal = tk.Toplevel(self.root)
+        modal.withdraw()
+        modal.title("Ajustes do agente")
+        modal.configure(bg=CARD)
+        modal.geometry("480x560+120+60")
+        modal.resizable(False, False)
+        self.settings_modal = modal
+        inner = tk.Frame(modal, bg=CARD)
+        inner.pack(fill="both", expand=True, padx=16, pady=12)
+        tk.Label(inner, text="Configurar App", bg=CARD, fg=TEXT, font=("Segoe UI", 16, "bold")).pack(anchor="w", pady=(2, 2))
+        tk.Label(
+            inner, text="Opcional — o agente detecta tudo sozinho. Ajuste só se quiser outro perfil.",
+            bg=CARD, fg=SUB, font=("Segoe UI", 10), wraplength=420, justify="left",
+        ).pack(anchor="w", pady=(0, 8))
+
+        tk.Label(inner, text="Tipo deste computador", bg=CARD, fg=SUB, font=("Segoe UI", 9)).pack(anchor="w", pady=(6, 2))
         self.var_type = tk.StringVar(value=self.cfg.get("deviceType", "desktop"))
         for value, label_text in [
             ("notebook", "Notebook — envia só com o carregador conectado"),
             ("desktop", "Computador desktop — sempre no plugue, envia sempre"),
         ]:
             tk.Radiobutton(
-                type_frame, text=label_text, value=value, variable=self.var_type,
+                inner, text=label_text, value=value, variable=self.var_type,
                 bg=CARD, fg=TEXT, activebackground=CARD, activeforeground=TEXT,
                 selectcolor=CARD2, font=("Segoe UI", 10), anchor="w",
             ).pack(anchor="w", pady=1)
 
-        # perfil
-        body2 = card("Perfil de potência deste PC (estimativa quando não há sensor)")
-        cols = tk.Frame(body2, bg=CARD)
-        cols.pack(fill="x")
+        cols = tk.Frame(inner, bg=CARD)
+        cols.pack(fill="x", pady=(6, 0))
         left = tk.Frame(cols, bg=CARD)
         left.pack(side="left", fill="x", expand=True, padx=(0, 8))
         right = tk.Frame(cols, bg=CARD)
@@ -836,39 +918,37 @@ class AgentApp:
         self.var_base = self._entry(left, "Base: placa/periféricos (W)", self.cfg["baseWatts"])
         self.var_mon_n = self._entry(right, "Monitores (qtd)", self.cfg["monitorCount"])
         self.var_mon_w = self._entry(right, "W por monitor", self.cfg["monitorWattsEach"])
-        self.var_interval = self.tk.StringVar(value=str(self.cfg["intervalSec"]))
+        self.var_interval = tk.StringVar(value=str(self.cfg["intervalSec"]))
+        self.var_api_manual = self._entry(inner, "Endereço do servidor (vazio = detectado na rede)", "")
 
         self.var_auto = tk.BooleanVar(value=True)
         tk.Checkbutton(
-            body2, text="Iniciar com o Windows (roda em segundo plano, mesmo com a tela bloqueada)",
+            inner, text="Iniciar com o Windows (serviço em segundo plano)",
             variable=self.var_auto, bg=CARD, fg=TEXT, activebackground=CARD, activeforeground=TEXT,
-            selectcolor=CARD2, font=("Segoe UI", 10), anchor="w",
-        ).pack(anchor="w", pady=(10, 0))
+            selectcolor=CARD2, font=("Segoe UI", 11, "bold"), anchor="w",
+        ).pack(anchor="w", pady=(12, 0))
+        tk.Button(
+            inner, text="Fechar", command=self._close_settings,
+            bg=ACCENT, fg="#0A0E0C", activebackground=ACCENT, relief="flat",
+            font=("Segoe UI", 11, "bold"), padx=22, pady=7, cursor="hand2",
+        ).pack(anchor="e", pady=(14, 0))
 
-        # acoes
-        actions = tk.Frame(root, bg=BG)
-        actions.pack(fill="x", padx=22, pady=(10, 4))
-        self.btn_start = tk.Button(
-            actions, text="Conectar e iniciar", command=self._on_start,
-            bg=ACCENT, fg="#04150B", activebackground=ACCENT, activeforeground="#04150B",
-            relief="flat", font=("Segoe UI", 12, "bold"), padx=18, pady=8, cursor="hand2",
-        )
-        self.btn_start.pack(side="left")
-        self.btn_stop = tk.Button(
-            actions, text="Parar", command=self._on_stop, state="disabled",
-            bg=CARD2, fg=TEXT, activebackground=CARD2, relief="solid", bd=1,
-            highlightthickness=0, font=("Segoe UI", 12), padx=18, pady=8, cursor="hand2",
-        )
-        self.btn_stop.pack(side="left", padx=(10, 0))
+    def _open_settings(self):
+        self.settings_modal.deiconify()
+        self.settings_modal.lift()
+        set_dark_titlebar(self.settings_modal)
 
-        # log
-        body3 = card("Atividade")
-        self.log_text = tk.Text(
-            body3, height=3, bg=ENTRY, fg=SUB, relief="solid", bd=1,
-            highlightthickness=0, font=("Consolas", 9), state="disabled", wrap="word",
+    def _close_settings(self):
+        manual = self.var_api_manual.get().strip()
+        if manual:
+            self.var_api.set(manual)
+            self.var_server.set(f"manual: {manual}")
+            self.server_label.configure(fg=ACCENT)
+        self.var_auto_label.set(
+            "Iniciar com o Windows: ligado (Ajustes)" if self.var_auto.get()
+            else "Iniciar com o Windows: desligado (Ajustes)"
         )
-        self.log_text.pack(fill="x")
-        tk.Label(root, text="Watts estimados por TDP×uso quando não há sensor real (bateria/LHM/GPU). Ajuste o perfil acima.", bg=BG, fg=SUB, font=("Segoe UI", 8)).pack(pady=(2, 12))
+        self.settings_modal.withdraw()
 
     def _discover_async(self):
         self.log("procurando o servidor EnergyHub na rede local...")
@@ -903,6 +983,9 @@ class AgentApp:
                     if dtype == "notebook":
                         self.var_base.set("5")
                         self.var_mon_w.set("5")
+                tipo = "Notebook" if dtype == "notebook" else "Desktop"
+                short_name = name.split("@")[0].strip()
+                self.var_type_label.set(f"{tipo} detectado · {short_name} · ~{tdp}W")
                 self.log(f"perfil detectado: {name} · TDP sugerido {tdp}W · {mons} monitor(es) · tipo {dtype}")
 
             self.root.after(0, apply)
@@ -927,16 +1010,25 @@ class AgentApp:
             cfg["externalId"] = default_external_id()
         return cfg
 
-    def _set_running(self, running):
-        self.status_var.set("● Rodando" if running else "● Parado")
-        self.btn_start.configure(state="disabled" if running else "normal")
-        self.btn_stop.configure(state="normal" if running else "disabled")
+    def _set_running(self, running, label=None):
+        self.status_label.configure(fg=ACCENT if running else SUB)
+        self.status_var.set(f"● {label}" if label else ("● Rodando" if running else "● Parado"))
+        self.var_power.set("⏻  TRANSMITINDO — toque para parar" if running else "⏻  CONECTAR E INICIAR")
+        self.btn_power.configure(bg=DANGER if running else ACCENT, fg="#0A0E0C")
+
+    def _on_power(self):
+        if self.runner and self.runner.thread and self.runner.thread.is_alive():
+            self._on_stop()
+        elif self._mode in ("task", "runkey"):
+            self._on_stop()
+        else:
+            self._on_start()
 
     def _on_start(self):
         try:
             self.cfg = self._collect_cfg()
         except ValueError:
-            self.messagebox.showerror("EnergyHub Agent", "Confira os números do perfil (TDP, base, monitores, intervalo).")
+            self.messagebox.showerror("EnergyHub Agent", "Confira os números dos Ajustes (TDP, base, monitores).")
             return
         if not self.cfg["email"] or not self.cfg["password"]:
             self.messagebox.showwarning("EnergyHub Agent", "Informe e-mail e senha da sua conta EnergyHub.")
@@ -957,39 +1049,101 @@ class AgentApp:
                 self.cfg = api.cfg
                 api.ensure_device()
                 save_config(self.cfg)
-                self.log("conectado! iniciando monitoramento...")
+                self.log("conectado!")
+
+                mode = None
                 if self.var_auto.get():
-                    self._install_autostart()
+                    mode = self._install_autostart()
+
+                if mode:
+                    self._mode = mode
+                    self.root.after(0, lambda: self._set_running(True, f"Rodando (servico {mode})"))
+                    self.log("servico em segundo plano ativo — pode fechar esta janela que ele continua enviando")
+                    return
+
+                self._mode = "gui"
                 self.runner = Runner(self.cfg, self.log)
                 self.runner.start()
-                self.root.after(0, lambda: self._set_running(True))
+                self.root.after(0, lambda: self._set_running(True, "Rodando (nesta janela)"))
             except Exception as exc:
                 self.log(f"falha ao conectar: {exc}")
-                self.root.after(0, lambda: self.messagebox.showerror("EnergyHub Agent", f"Não consegui conectar:\n{exc}"))
+                self.root.after(0, lambda exc=exc: self.messagebox.showerror("EnergyHub Agent", f"Não consegui conectar:\n{exc}"))
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _install_autostart(self):
-        # Prefer SYSTEM scheduled task at startup (pre-logon, survives lock);
-        # fall back to the per-user Run key if elevation is declined/denied.
+        """Returns 'task'|'runkey'|None. Task mode starts the service now."""
         try:
             if install_task_elevated():
-                self.log("instalado: inicia com o Windows como serviço (SYSTEM)")
-                return
-            self.log("tarefa SYSTEM não criada (UAC negado?) — usando inicialização do usuário")
+                self.log("instalado: servico do Windows iniciado (roda no boot e com a tela bloqueada)")
+                return "task"
+            self.log("tarefa SYSTEM nao criada — tentando inicializacao por logon")
         except Exception as exc:
-            self.log(f"tarefa agendada falhou ({exc}) — usando Run key do usuário")
+            self.log(f"tarefa agendada falhou ({exc}) — tentando por logon")
         try:
             install_run_key()
-            self.log("instalado: inicia ao fazer logon no Windows (Run key)")
+            exe, arg = _self_command()
+            cmd = [exe, "--service"] if getattr(sys, "frozen", False) else [exe, str(Path(__file__).resolve()), "--service"]
+            subprocess.Popen(cmd, creationflags=0x08000000)
+            self.log("instalado: inicia ao fazer logon e ja esta rodando em segundo plano")
+            return "runkey"
         except Exception as exc:
-            self.log(f"não consegui ativar a inicialização automática: {exc}")
+            self.log(f"nao consegui ativar a inicializacao automatica: {exc}")
+            return None
 
     def _on_stop(self):
+        if self._mode == "task":
+            if self._stop_task_elevated():
+                self._mode = None
+                self._set_running(False)
+                self.log("servico parado e inicializacao removida")
+            else:
+                self.log("nao consegui parar o servico (UAC negado) — ele continua rodando")
+            return
+        if self._mode == "runkey":
+            try:
+                pid = int(LOCK_PATH.read_text(encoding="utf-8").strip())
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, timeout=10)
+            except Exception:
+                pass
+            remove_autostart()
+            self._mode = None
+            self._set_running(False)
+            self.log("servico local parado e inicializacao removida")
+            return
         if self.runner:
             self.runner.stop()
+        self._mode = None
         self._set_running(False)
-        self.log("monitoramento parado (o serviço instalado continua valendo no próximo boot)")
+        self.log("monitoramento parado nesta janela")
+
+    def _stop_task_elevated(self):
+        helper = CONFIG_DIR / "stop-task.ps1"
+        helper.write_text(
+            "$ErrorActionPreference='Stop'\n"
+            "Stop-ScheduledTask -TaskName 'EnergyHub Agent' -ErrorAction SilentlyContinue\n"
+            "Unregister-ScheduledTask -TaskName 'EnergyHub Agent' -Confirm:$false\n",
+            encoding="ascii",
+        )
+        import ctypes
+
+        rc = ctypes.windll.shell32.ShellExecuteW(
+            None, "runas", "powershell.exe",
+            f'-NoProfile -ExecutionPolicy Bypass -File "{helper}"', None, 1,
+        )
+        if rc <= 32:
+            return False
+        for _ in range(10):
+            time.sleep(3)
+            r = subprocess.run(
+                ["schtasks.exe", "/query", "/tn", "EnergyHub Agent"],
+                capture_output=True, text=True, timeout=20,
+            )
+            if r.returncode != 0:
+                return True
+        return False
+
+
 
 
 # --------------------------------------------------------------------- main

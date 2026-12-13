@@ -5,12 +5,16 @@ Programa único compilado (PyInstaller, ~12 MB) — **sem Node, sem JSON na mão
 ## Uso (usuário final)
 
 1. Abra `EnergyHubAgent.exe`
-2. Preencha endereço do painel (API), e‑mail e senha da sua conta EnergyHub
-3. Escolha o tipo: **Notebook** (só envia com o carregador conectado) ou **Computador desktop** (sempre no plugue)
-4. (Opcional) ajuste o perfil de potência — TDP da CPU, base, monitores
-5. Deixe **“Iniciar com o Windows”** marcado e clique **Conectar e iniciar**
+2. Ele **procura o servidor EnergyHub sozinho na rede** (scan + handshake `/discovery` — sem conflito de porta) e **detecta este PC sozinho** (CPU/TDP sugerido, monitores, notebook × desktop pela bateria) — veja a linha de status
+3. Digite **e‑mail e senha** da sua conta EnergyHub (só isso é manual)
+4. Clique no botão grande **Conectar e iniciar** — ele cadastra este PC e começa a telemetria
 
-O programa faz login/registro, cadastra este PC, salva a configuração em `C:\ProgramData\EnergyHub\agent.json` e instala a inicialização automática (Tarefa Agendada SYSTEM no boot — roda em segundo plano mesmo com a tela bloqueada; se você negar a elevação, cai para a inicialização por logon do usuário). A janela pode ser fechada: se o serviço foi instalado, o agente continua como serviço pelo executável com `--service`.
+**Comportamento em segundo plano (perguntas frequentes)**
+
+- **Fechar a janela:** com “Iniciar com o Windows” ligado (padrão), quem envia é o **serviço** (`--service`, Tarefa Agendada SYSTEM) — fechar a janela **não** para o envio. Sem o serviço, fechar a janela para o monitoramento local.
+- **Reiniciar o PC:** o serviço sobe **sozinho no boot** (antes do logon), redescobre o servidor se o IP mudou e volta a enviar assim que a API responde.
+- **Tela bloqueada:** continua rodando e enviando normalmente. **Suspender/hibernar:** o Windows pausa tudo (inclusive o serviço) e ele retoma ao acordar — só o intervalo dormido fica sem amostras.
+- Perfil de potência (TDP/base/monitores) e tipo ficam no botão **⚙ Ajustes** — a tela principal não pede configuração nenhuma além do login. Configuração salva em `C:\ProgramData\EnergyHub\agent.json`.
 
 ## Desenvolvimento / recompilar
 
