@@ -226,20 +226,87 @@ async def connect_device():
     )
 
 
-async def pair_with_regions(account, password, region, ip):
-    """Try cloud regions in order (AUTO = US, DE, KR) until login works."""
-    regions = ["US", "DE", "KR"] if (region or "AUTO") == "AUTO" else [region]
-    last_error = None
-    for r in regions:
+async def pair_via_smarthome(account, password, region, ip):
+    """Pair via the NEW Midea SmartHome cloud (separate account backend from
+    NetHome Plus — accounts do not cross, hence the classic 3102 error).
+    LAN discovery (no auth) -> cloud login -> getToken -> V3 authenticate."""
+    from msmart.cloud import SmartHomeCloud
+    from msmart.device import AirConditioner
+    from msmart.discover import Discover, Security
+
+    if not ip:
+        found = await run_discover()
+        if not found:
+            raise RuntimeError("Nenhum dispositivo Midea encontrado na LAN (informe o IP do aparelho).")
+        ip = found[0]["ip"]
+
+    log(f"pareando via SmartHomeCloud (regiao {region}) com {ip}...")
+    info_device = await Discover.discover_single(ip, auto_connect=False)
+    if info_device is None:
+        raise RuntimeError(f"discover_single nao respondeu em {ip} (aparelho desligado ou IP errado).")
+
+    cloud = SmartHomeCloud(region, account=account, password=password)
+    await cloud.login()
+
+    token = key = None
+    last_exc = None
+    for endian in ("little", "big"):
+        udpid = Security.udpid(info_device.id.to_bytes(6, endian)).hex()
         try:
+            token, key = await cloud.get_token(udpid, info_device.id)
+            break
+        except Exception as exc:  # noqa: BLE001 - try other endian
+            last_exc = exc
+    if not token:
+        raise RuntimeError(f"SmartHomeCloud getToken falhou para o aparelho: {last_exc}")
+
+    device = AirConditioner(ip=info_device.ip, device_id=info_device.id, port=info_device.port or 6444)
+    await device.authenticate(token, key)
+
+    def to_hex(value):
+        if value is None:
+            return None
+        return value.hex() if isinstance(value, (bytes, bytearray)) else str(value)
+
+    save_state({"ip": device.ip, "device_id": device.id, "token": to_hex(token), "key": to_hex(key)})
+    await device.get_capabilities()
+    await device.refresh()
+    summary = summarize(device)
+    log(f"pareado via SmartHomeCloud: {json.dumps(summary, default=str)}")
+    return device
+
+
+async def pair_with_regions(account, password, region, ip):
+    """Try clouds/regions in order until login+pairing works.
+    AUTO = SmartHome US/DE/KR, then NetHomePlus US/DE/KR (the library's
+    discover() only speaks NetHome Plus; SmartHome accounts live on the
+    other backend and always fail there with 3102)."""
+    if (region or "AUTO") == "AUTO":
+        attempts = [
+            ("smarthome", "US"),
+            ("smarthome", "DE"),
+            ("smarthome", "KR"),
+            ("nethomeplus", "US"),
+            ("nethomeplus", "DE"),
+            ("nethomeplus", "KR"),
+        ]
+    else:
+        attempts = [("smarthome", region), ("nethomeplus", region)]
+
+    last_error = None
+    for cloud_name, r in attempts:
+        try:
+            if cloud_name == "smarthome":
+                return await pair_via_smarthome(account, password, r, ip)
             return await pair_and_connect(account, password, r, ip)
-        except Exception as exc:  # noqa: BLE001 - try next region
+        except Exception as exc:  # noqa: BLE001 - try next cloud/region
             last_error = exc
-            log(f"regiao {r}: {exc}")
+            log(f"{cloud_name}/{r}: {exc}")
     raise RuntimeError(
-        f"Login SmartHome falhou em todas as regioes ({', '.join(regions)}): {last_error}. "
-        "Se a conta foi criada com Google, defina uma senha para o mesmo e-mail "
-        "dentro do app SmartHome (conta > seguranca / esqueci a senha) e tente de novo."
+        f"Login SmartHome falhou em todas as nuvens/regioes ({', '.join(f'{c} {r}' for c, r in attempts)}): {last_error}. "
+        "Confira: e-mail EXATO exibido no perfil do app, senha definida para esse e-mail "
+        "(contas Google precisam de senha criada no app: conta > seguranca / esqueci a senha) "
+        "e em qual app o ar esta cadastrado (SmartHome ou NetHome Plus) — ambos sao tentados aqui."
     )
 
 
