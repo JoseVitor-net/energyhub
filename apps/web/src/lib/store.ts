@@ -1,22 +1,41 @@
 import {useSyncExternalStore} from 'react';
 import type {AppState, Device, Settings, TelemetrySample} from './types';
-import {nextLiveSample, seededState} from './simulator';
 import {addDays} from './energy';
 
 const STORAGE_KEY = 'energyhub.v1';
 const MAX_SAMPLES = 60_000;
 
 function loadInitialState(): AppState {
+  // Real-data only: start empty; simulated demo fleet is gone for good.
+  const empty: AppState = {
+    devices: [],
+    samples: [],
+    settings: {tariffBrlPerKwh: 0.92, simulatorEnabled: false, simulatorIntervalSec: 5},
+    seededAt: new Date().toISOString(),
+  };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as AppState;
-      if (parsed.devices && parsed.samples && parsed.settings) return parsed;
+      if (parsed.devices && parsed.samples && parsed.settings) {
+        // Strip any legacy locally-seeded simulated devices + their samples.
+        const removedIds = new Set(
+          parsed.devices.filter(d => d.source === 'simulator' && d.id.startsWith('sim-')).map(d => d.id),
+        );
+        if (removedIds.size > 0) {
+          return {
+            ...parsed,
+            devices: parsed.devices.filter(d => !removedIds.has(d.id)),
+            samples: parsed.samples.filter(s => !removedIds.has(s.deviceId)),
+          };
+        }
+        return parsed;
+      }
     }
   } catch {
-    // corrupted storage -> reseed below
+    // corrupted storage -> start empty below
   }
-  return seededState();
+  return empty;
 }
 
 let state: AppState = loadInitialState();
@@ -72,15 +91,6 @@ export function addSamples(newSamples: TelemetrySample[]) {
     .slice(-MAX_SAMPLES);
   state = {...state, samples};
   emit();
-}
-
-export function tickSimulator() {
-  if (!state.settings.simulatorEnabled) return;
-  const now = new Date();
-  const samples = state.devices
-    .filter(d => d.source === 'simulator' && d.connectionStatus === 'online')
-    .map(d => nextLiveSample(d, now));
-  addSamples(samples);
 }
 
 export interface DeviceInput {
@@ -218,7 +228,12 @@ export function updateSettings(patch: Partial<Settings>) {
   emit();
 }
 
-export function resetDemo() {
-  state = seededState();
+export function clearLocalData() {
+  state = {
+    devices: [],
+    samples: [],
+    settings: state.settings,
+    seededAt: new Date().toISOString(),
+  };
   emit();
 }

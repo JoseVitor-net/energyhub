@@ -1,0 +1,5 @@
+{
+  "service": "energyhub-web",
+  "name": "EnergyHub",
+  "apiPort": 3001
+}

@@ -5,11 +5,9 @@ import {Heading, Text} from '@astryxdesign/core/Text';
 import {Card} from '@astryxdesign/core/Card';
 import {Button} from '@astryxdesign/core/Button';
 import {TextInput} from '@astryxdesign/core/TextInput';
-import {Selector} from '@astryxdesign/core/Selector';
-import {Switch} from '@astryxdesign/core/Switch';
 import {Badge} from '@astryxdesign/core/Badge';
 import {useQuery} from '@tanstack/react-query';
-import {resetDemo, updateSettings, useEnergyStore} from '../lib/store';
+import {updateSettings, useEnergyStore} from '../lib/store';
 import {apiHealth} from '../lib/api';
 import {INTEGRATION_SOURCES} from '../lib/types';
 import {fmtBrl} from '../lib/format';
@@ -21,7 +19,6 @@ export default function SettingsPage() {
   const [tariffDraft, setTariffDraft] = useState(String(settings.tariffBrlPerKwh).replace('.', ','));
   const [tariffError, setTariffError] = useState<string | undefined>(undefined);
   const [savedNote, setSavedNote] = useState('');
-  const [confirmReset, setConfirmReset] = useState(false);
 
   const health = useQuery({queryKey: ['api-health'], queryFn: apiHealth, retry: false});
 
@@ -83,52 +80,22 @@ export default function SettingsPage() {
       <Card>
         <VStack gap={4}>
           <Heading level={4} accessibilityLevel={3}>
-            Simulador de dispositivos
+            Agente Windows (este computador)
           </Heading>
           <Text type="body" color="secondary">
-            Gera telemetria de demonstração (sempre identificada como SIMULADO)
-            para alimentar o dashboard. Ao conectar integrações reais, desligue
-            o simulador — nenhum gráfico muda.
+            O programa EnergyHubAgent.exe encontra o painel sozinho na rede,
+            pede só seu login e já sai enviando a telemetria deste PC (notebook
+            só no carregador; desktop sempre). Instale com “iniciar com o
+            Windows” marcado e ele roda em segundo plano, mesmo bloqueado.
           </Text>
-          <Switch
-            label="Simulador ligado"
-            value={settings.simulatorEnabled}
-            onChange={checked => updateSettings({simulatorEnabled: checked})}
-            description="Quando ligado, novos equipamentos simulados e amostras chegam em tempo real."
-          />
-          <Selector
-            label="Intervalo de atualização"
-            options={[
-              {value: '2', label: 'A cada 2 segundos'},
-              {value: '3', label: 'A cada 3 segundos'},
-              {value: '5', label: 'A cada 5 segundos'},
-              {value: '10', label: 'A cada 10 segundos'},
-            ]}
-            value={String(settings.simulatorIntervalSec)}
-            onChange={v => v && updateSettings({simulatorIntervalSec: Number(v)})}
-            width={260}
-          />
-          {confirmReset ? (
-            <HStack gap={2}>
-              <Button
-                label="Confirmar restauração dos dados de demonstração"
-                variant="destructive"
-                size="sm"
-                onClick={() => {
-                  resetDemo();
-                  setConfirmReset(false);
-                }}
-              />
-              <Button label="Cancelar" variant="ghost" size="sm" onClick={() => setConfirmReset(false)} />
-            </HStack>
-          ) : (
+          <HStack gap={2}>
+            <Button label="Baixar EnergyHubAgent.exe" variant="primary" href="/agent/EnergyHubAgent.exe" />
             <Button
-              label="Restaurar dados de demonstração"
+              label="Adicionar computador"
               variant="secondary"
-              size="sm"
-              onClick={() => setConfirmReset(true)}
+              onClick={() => navigate('/equipamentos/novo')}
             />
-          )}
+          </HStack>
         </VStack>
       </Card>
 

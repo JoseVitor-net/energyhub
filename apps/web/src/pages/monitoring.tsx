@@ -4,7 +4,6 @@ import {Grid} from '@astryxdesign/core/Grid';
 import {Heading} from '@astryxdesign/core/Text';
 import {Card} from '@astryxdesign/core/Card';
 import {Button} from '@astryxdesign/core/Button';
-import {Skeleton} from '@astryxdesign/core/Skeleton';
 import {Text} from '@astryxdesign/core/Text';
 import {useEnergyStore} from '../lib/store';
 import {addDays, bucketize, currentTotalWatts, deviceSamples, latestByDevice, startOfDay} from '../lib/energy';
@@ -14,7 +13,7 @@ import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {DeviceStatus, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
 
 export default function MonitoringPage() {
-  const {devices, samples, settings} = useEnergyStore();
+  const {devices, samples} = useEnergyStore();
   const navigate = useNavigate();
   const latest = latestByDevice(samples);
   const total = currentTotalWatts(samples);
@@ -24,11 +23,7 @@ export default function MonitoringPage() {
     <PageFrame>
       <PageHeader
         title="Monitoramento energético"
-        description={
-          settings.simulatorEnabled
-            ? `Atualização ao vivo a cada ${settings.simulatorIntervalSec}s pelo simulador de telemetria.`
-            : 'Simulador desligado — ativando nas Configurações volta a atualização em tempo real.'
-        }
+        description="Atualização ao vivo dos seus dispositivos: agente Windows, MQTT e Midea."
         actions={
           <Text type="supporting" color="secondary">
             {lastAt ? `Última medição ${fmtTime(lastAt)}` : ''}
@@ -75,9 +70,7 @@ export default function MonitoringPage() {
                 {devices.filter(d => d.connectionStatus === 'offline').length} offline
               </Text>
               <Text type="supporting" color="secondary">
-                {settings.simulatorEnabled
-                  ? `Simulador gerando amostras a cada ${settings.simulatorIntervalSec}s`
-                  : 'Simulador desligado — aguardando integrações reais'}
+                Agente Windows e conectores (MQTT/Midea) enviando amostras em tempo real
               </Text>
               <Text type="supporting" color="secondary">
                 Pico do dia costuma vir do chuveiro (manhã) e do ar-condicionado (tarde).
@@ -88,7 +81,21 @@ export default function MonitoringPage() {
       </Grid>
 
       {devices.length === 0 ? (
-        <Skeleton height={120} />
+        <Card>
+          <VStack gap={2}>
+            <Heading level={4} accessibilityLevel={3}>
+              Nenhum equipamento monitorado ainda
+            </Heading>
+            <Text type="body" color="secondary">
+              Adicione um equipamento ou baixe o agente (.exe) para este
+              computador — as medições reais aparecem aqui ao vivo.
+            </Text>
+            <HStack gap={2}>
+              <Button label="Adicionar equipamento" variant="primary" onClick={() => navigate('/equipamentos/novo')} />
+              <Button label="Baixar agente (.exe)" variant="secondary" href="/agent/EnergyHubAgent.exe" />
+            </HStack>
+          </VStack>
+        </Card>
       ) : (
         <Grid columns={{minWidth: 280, max: 3, repeat: 'fit'}} gap={4}>
           {devices.map(device => {

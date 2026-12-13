@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Navigate, Route, Routes, useLocation, useNavigate} from 'react-router-dom';
 import {AppShell} from '@astryxdesign/core/AppShell';
 import {SideNav, SideNavHeading, SideNavItem, SideNavSection} from '@astryxdesign/core/SideNav';
@@ -33,7 +33,7 @@ import HistoryPage from './pages/history';
 import ReportsPage from './pages/reports';
 import SettingsPage from './pages/settings';
 import LoginPage from './pages/login';
-import {addSamples, getState, purgeSeededSimulators, setDeviceStatus, tickSimulator, upsertApiDevice, useEnergyStore} from './lib/store';
+import {addSamples, getState, purgeSeededSimulators, setDeviceStatus, upsertApiDevice, useEnergyStore} from './lib/store';
 import {apiHealth, fetchApiDevices, fetchApiTelemetry, subscribeApiTelemetry} from './lib/api';
 import {fmtBrl} from './lib/format';
 import {fmtWatts} from './lib/format';
@@ -52,8 +52,6 @@ export default function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const {devices, samples, settings} = useEnergyStore();
-  const apiLiveRef = useRef(false);
-
   // Branded opening: short animated splash (skipped for reduced-motion users).
   const [intro, setIntro] = useState(
     () =>
@@ -74,21 +72,10 @@ export default function App() {
     };
   }, [intro]);
 
-  const hasSimulatorDevices = devices.some(d => d.source === 'simulator');
   const onlineCount = devices.filter(d => d.connectionStatus === 'online').length;
 
-  // Local simulator ticker (demo mode). Paused automatically when the API
-  // WebSocket feed is delivering the same devices' telemetry.
-  useEffect(() => {
-    if (!settings.simulatorEnabled) return;
-    const timer = window.setInterval(() => {
-      if (!apiLiveRef.current) tickSimulator();
-    }, Math.max(1, settings.simulatorIntervalSec) * 1000);
-    return () => window.clearInterval(timer);
-  }, [settings.simulatorEnabled, settings.simulatorIntervalSec]);
-
   // API telemetry bridge: backend samples are matched to local devices by
-  // externalId, so replacing the simulator with real connectors is seamless.
+  // externalId (agent, MQTT connectors and the Midea bridge all feed here).
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
@@ -127,7 +114,7 @@ export default function App() {
             }
           }
         } catch {
-          // merge is best-effort; local simulator keeps running
+          // merge is best-effort; live socket samples still flow below
         }
       }
       try {
@@ -136,7 +123,6 @@ export default function App() {
             d => d.externalId === payload.deviceExternalId,
           );
           if (!local) return;
-          apiLiveRef.current = true;
           addSamples([
             {
               id: `${local.id}@${payload.timestamp}@${payload.source ?? 'rest'}`,
@@ -154,7 +140,7 @@ export default function App() {
         if (cancelled) off();
         else unsubscribe = off;
       } catch {
-        // API feed unavailable — local simulator keeps running.
+        // API feed unavailable — local devices keep working offline.
       }
     })();
     return () => {
@@ -195,14 +181,14 @@ export default function App() {
   return (
     <AppShell
       banner={
-        settings.simulatorEnabled && hasSimulatorDevices ? (
+        devices.length > 0 ? (
           <Banner
             status="success"
             container="section"
             isDismissable
             dismissLabel="Fechar aviso"
             title={`Telemetria ao vivo — ${fmtWatts(totalWattsNow)} em ${onlineCount} de ${devices.length} equipamentos`}
-            description={`Tarifa ${fmtBrl(settings.tariffBrlPerKwh)}/kWh · atualização a cada ${settings.simulatorIntervalSec}s · dados simulados marcados como SIMULADO`}
+            description={`Tarifa ${fmtBrl(settings.tariffBrlPerKwh)}/kWh · dados reais dos seus dispositivos, em tempo real`}
           />
         ) : undefined
       }
@@ -229,9 +215,7 @@ export default function App() {
                 </Text>
               </HStack>
               <Text type="supporting" color="secondary">
-                {settings.simulatorEnabled
-                  ? 'Simulador ativo — dados de demonstração'
-                  : 'Simulador desligado'}
+                Dados reais dos seus dispositivos
               </Text>
             </VStack>
           }
@@ -258,13 +242,8 @@ export default function App() {
         <TopNav
           endContent={
             <HStack gap={3} vAlign="center">
-              {hasSimulatorDevices && settings.simulatorEnabled ? (
-                <Badge label="SIMULADO" variant="cyan" />
-              ) : null}
               <Text type="supporting" color="secondary">
-                {settings.simulatorEnabled
-                  ? `Tempo real · ${settings.simulatorIntervalSec}s`
-                  : 'Tempo real pausado'}
+                {devices.length > 0 ? 'Tempo real' : 'Nenhum equipamento ainda'}
               </Text>
               <Button
                 label="Conta"

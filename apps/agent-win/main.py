@@ -19,12 +19,15 @@ import json
 import os
 import platform
 import queue
+import re
+import socket
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # ------------------------------------------------------------------- config
@@ -230,6 +233,143 @@ def collect(cfg, state):
 
 def is_notebook(cfg):
     return cfg.get("deviceType", "desktop") == "notebook"
+
+
+# ------------------------------------------------------- LAN server discovery
+
+def _http_json(url, timeout=1.5):
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return json.loads(resp.read().decode())
+    except Exception:
+        return None
+
+
+def _lan_prefix():
+    """Local LAN IP via UDP route probe -> '192.168.0' prefix (or None)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip.rsplit(".", 1)[0]
+    except Exception:
+        return None
+
+
+def discover_server(log=lambda m: None):
+    """
+    Scan the local subnet for the EnergyHub receiver and HANDSHAKE with it
+    (port open is not enough — other services may share 8080 etc.).
+    API fingerprint: GET /discovery -> {"service":"energyhub-api"}
+    Web fingerprint: GET /discovery.json -> {"service":"energyhub-web","apiPort":3001}
+    Returns the verified API base URL or None.
+    """
+    prefix = _lan_prefix()
+    if not prefix:
+        log("descoberta: sem interface LAN detectada")
+        return None
+    log(f"procurando EnergyHub na rede {prefix}.0/24...")
+    hosts = [f"{prefix}.{i}" for i in range(1, 255)]
+    ports = [3001, 8080, 3000, 8081, 4173]
+    open_ports = []
+
+    def probe(task):
+        host, port = task
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(0.35)
+        try:
+            if s.connect_ex((host, port)) == 0:
+                open_ports.append((host, port))
+        finally:
+            s.close()
+
+    tasks = [(h, p) for h in hosts for p in ports]
+    with ThreadPoolExecutor(max_workers=64) as ex:
+        list(ex.map(probe, tasks))
+
+    web_hosts = []
+    for host, port in open_ports:
+        if port in (3001, 3000):
+            data = _http_json(f"http://{host}:{port}/discovery")
+            if data and data.get("service") == "energyhub-api":
+                log(f"EnergyHub API confirmado em http://{host}:{port}")
+                return f"http://{host}:{port}"
+        else:
+            data = _http_json(f"http://{host}:{port}/discovery.json")
+            if data and data.get("service") == "energyhub-web":
+                web_hosts.append(host)
+
+    for host in web_hosts:
+        api_port = 3001
+        data = _http_json(f"http://{host}:{3001}/discovery")
+        if data and data.get("service") == "energyhub-api":
+            log(f"EnergyHub web em {host} -> API em http://{host}:{api_port}")
+            return f"http://{host}:{api_port}"
+    log("EnergyHub nao encontrado na rede local")
+    return None
+
+
+# ------------------------------------------------------------ auto profiling
+
+def cpu_name():
+    try:
+        r = _run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+             "(Get-CimInstance Win32_Processor | Select-Object -First 1).Name"],
+            timeout=15,
+        )
+        return r.stdout.strip() or platform.processor() or "PC Windows"
+    except Exception:
+        return platform.processor() or "PC Windows"
+
+
+def guess_tdp(name):
+    """Heuristic sustained-TDP guess from the CPU model string (editable)."""
+    n = (name or "").upper()
+    if "HX" in n:
+        return 55
+    if re.search(r"-\d{4}H\b", n):
+        return 45
+    if re.search(r"-\d{4}U\b", n):
+        return 15
+    if re.search(r"-\d{4}G\d", n):  # Intel 11th-13th gen U/P with Iris Xe
+        return 15
+    if "RYZEN 9" in n:
+        return 105
+    if "RYZEN 7" in n or "RYZEN 5" in n:
+        return 65
+    if re.search(r"I[79]-", n):
+        return 125
+    if re.search(r"I[35]-", n):
+        return 65
+    return 35
+
+
+def monitor_count():
+    for ns, cls in (
+        (r"root\wmi", "WmiMonitorConnectionParams"),
+        ("root\\cimv2", "Win32_DesktopMonitor"),
+    ):
+        try:
+            r = _run(
+                ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                 f"(Get-CimInstance -Namespace {ns} -ClassName {cls} | Measure-Object).Count"],
+                timeout=15,
+            )
+            count = int(r.stdout.strip().splitlines()[-1])
+            if count > 0:
+                return count
+        except Exception:
+            continue
+    return 1
+
+
+def detect_device_type():
+    try:
+        return "notebook" if battery() is not None else "desktop"
+    except Exception:
+        return "desktop"
 
 
 # ---------------------------------------------------------------------- API
@@ -449,7 +589,17 @@ class Runner:
                 self.api.ensure_device()
                 break
             except Exception as exc:
-                self.log(f"aguardando API servico ({exc}) — nova tentativa em 15s")
+                self.log(f"aguardando API servico ({exc}) — procurando servidor na rede...")
+                try:
+                    found = discover_server(self.log)
+                    if found and found != self.cfg.get("apiUrl"):
+                        self.cfg["apiUrl"] = found
+                        save_config(self.cfg)
+                        self.api = Api(self.cfg, self.log)
+                        self.log(f"servidor EnergyHub detectado na rede: {found}")
+                except Exception:
+                    pass
+                self.log("nova tentativa em 15s")
                 self.stop_event.wait(15)
         if self.stop_event.is_set():
             return
@@ -572,11 +722,14 @@ class AgentApp:
         self.tk = tk
         self.messagebox = messagebox
         self.root = root
+        self._had_config = CONFIG_PATH.exists()
         self.cfg = load_config()
         self.runner = None
         self.log_queue = queue.Queue()
         self._build()
         self.root.after(120, self._poll_log)
+        threading.Thread(target=self._autodetect, daemon=True).start()
+        threading.Thread(target=self._discover_async, daemon=True).start()
 
     # -- logging bridge (worker threads -> queue -> Tk)
     def log(self, msg):
@@ -640,7 +793,20 @@ class AgentApp:
 
         # conexao
         body = card("Conexão com o EnergyHub")
-        self.var_api = self._entry(body, "Endereço do painel (API)", self.cfg["apiUrl"])
+        self.var_api = tk.StringVar(value=self.cfg["apiUrl"])
+        server_frame = tk.Frame(body, bg=CARD)
+        server_frame.pack(fill="x", pady=(6, 0))
+        tk.Label(server_frame, text="Servidor EnergyHub (detectado automaticamente na rede)", bg=CARD, fg=SUB, font=("Segoe UI", 9)).pack(anchor="w")
+        server_row = tk.Frame(server_frame, bg=CARD)
+        server_row.pack(fill="x", pady=(3, 0))
+        self.var_server = tk.StringVar(value="procurando na rede...")
+        self.server_label = tk.Label(server_row, textvariable=self.var_server, bg=CARD, fg=ACCENT, font=("Segoe UI", 11, "bold"))
+        self.server_label.pack(side="left")
+        tk.Button(
+            server_row, text="Procurar de novo", command=self._on_discover_manual,
+            bg=CARD2, fg=TEXT, activebackground=CARD2, relief="solid", bd=1,
+            highlightthickness=0, font=("Segoe UI", 9), padx=10, pady=3, cursor="hand2",
+        ).pack(side="right")
         self.var_email = self._entry(body, "E-mail da sua conta EnergyHub", self.cfg["email"])
         self.var_pass = self._entry(body, "Senha", self.cfg["password"], show="●")
 
@@ -704,6 +870,45 @@ class AgentApp:
         self.log_text.pack(fill="x")
         tk.Label(root, text="Watts estimados por TDP×uso quando não há sensor real (bateria/LHM/GPU). Ajuste o perfil acima.", bg=BG, fg=SUB, font=("Segoe UI", 8)).pack(pady=(2, 12))
 
+    def _discover_async(self):
+        self.log("procurando o servidor EnergyHub na rede local...")
+        url = discover_server(self.log)
+        def done():
+            if url:
+                self.var_api.set(url)
+                self.var_server.set(f"✓ conectado: {url}")
+                self.server_label.configure(fg=ACCENT)
+            else:
+                self.var_server.set("✗ não encontrado — verifique a rede")
+                self.server_label.configure(fg=DANGER)
+        self.root.after(0, done)
+
+    def _on_discover_manual(self):
+        self.var_server.set("procurando na rede...")
+        self.server_label.configure(fg=SUB)
+        threading.Thread(target=self._discover_async, daemon=True).start()
+
+    def _autodetect(self):
+        try:
+            name = cpu_name()
+            tdp = guess_tdp(name)
+            mons = monitor_count()
+            dtype = detect_device_type()
+
+            def apply():
+                if not self._had_config:
+                    self.var_cpu.set(str(tdp))
+                    self.var_mon_n.set(str(mons))
+                    self.var_type.set(dtype)
+                    if dtype == "notebook":
+                        self.var_base.set("5")
+                        self.var_mon_w.set("5")
+                self.log(f"perfil detectado: {name} · TDP sugerido {tdp}W · {mons} monitor(es) · tipo {dtype}")
+
+            self.root.after(0, apply)
+        except Exception as exc:
+            self.log(f"autodeteccao falhou ({exc}) — usando valores da tela")
+
     def _collect_cfg(self):
         cfg = dict(self.cfg)
         cfg.update({
@@ -741,6 +946,12 @@ class AgentApp:
 
         def worker():
             try:
+                found = discover_server(self.log)
+                if found:
+                    self.cfg["apiUrl"] = found
+                    self.root.after(0, lambda: (self.var_api.set(found), self.var_server.set(f"✓ conectado: {found}")))
+                else:
+                    self.log(f"servidor nao detectado na rede — usando endereco configurado ({self.cfg['apiUrl']})")
                 api = Api(self.cfg, self.log)
                 api.login_or_register()
                 self.cfg = api.cfg
@@ -834,6 +1045,10 @@ def dry_run():
 
 def main():
     args = sys.argv[1:]
+    if "--discover" in args:
+        found = discover_server(file_log)
+        print(found or "")
+        return 0 if found else 1
     if "--service" in args:
         return service_main()
     if "--dry-run" in args:

@@ -12,7 +12,7 @@ import {ProgressBar} from '@astryxdesign/core/ProgressBar';
 import {Icon} from '@astryxdesign/core/Icon';
 import {StopIcon} from '@heroicons/react/24/solid';
 import {ArrowPathIcon as RefreshIcon} from '@heroicons/react/24/outline';
-import {useEnergyStore, tickSimulator} from '../lib/store';
+import {useEnergyStore} from '../lib/store';
 import {
   addDays,
   bucketize,
@@ -188,10 +188,30 @@ export default function OverviewPage() {
             label="Atualizar agora"
             variant="secondary"
             icon={<Icon icon={RefreshIcon} size="sm" />}
-            onClick={() => tickSimulator()}
+            onClick={() => window.location.reload()}
           />
         }
       />
+
+      {devices.length === 0 ? (
+        <Card elevation="med">
+          <VStack gap={3}>
+            <Heading level={3} accessibilityLevel={2}>
+              Bem-vindo à sua central de energia
+            </Heading>
+            <Text type="body" color="secondary">
+              Nenhum equipamento ainda — e agora só entra dado real. Entre com a
+              sua conta EnergyHub, adicione um equipamento (ou baixe o agente
+              .exe para este computador) e o consumo aparece aqui em tempo real.
+            </Text>
+            <HStack gap={2}>
+              <Button label="Entrar na conta" variant="primary" onClick={() => navigate('/login')} />
+              <Button label="Baixar agente (.exe)" variant="secondary" href="/agent/EnergyHubAgent.exe" />
+              <Button label="Adicionar equipamento" variant="ghost" onClick={() => navigate('/equipamentos/novo')} />
+            </HStack>
+          </VStack>
+        </Card>
+      ) : null}
 
       <Card elevation="med">
         <Grid columns={{minWidth: 300, max: 2, repeat: 'fit'}} gap={6}>
@@ -236,7 +256,7 @@ export default function OverviewPage() {
               </HStack>
             ))}
             <Text type="supporting" color="secondary">
-              Atualiza a cada {settings.simulatorIntervalSec}s · pico típico no banho da manhã
+              Atualiza em tempo real · pico típico no banho da manhã
             </Text>
           </VStack>
         </Grid>
