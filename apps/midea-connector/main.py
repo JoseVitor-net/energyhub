@@ -247,33 +247,47 @@ async def pair_via_smarthome(account, password, region, ip):
 
     cloud = SmartHomeCloud(region, account=account, password=password)
     await cloud.login()
-
-    token = key = None
-    last_exc = None
-    for endian in ("little", "big"):
-        udpid = Security.udpid(info_device.id.to_bytes(6, endian)).hex()
-        try:
-            token, key = await cloud.get_token(udpid, info_device.id)
-            break
-        except Exception as exc:  # noqa: BLE001 - try other endian
-            last_exc = exc
-    if not token:
-        raise RuntimeError(f"SmartHomeCloud getToken falhou para o aparelho: {last_exc}")
-
-    device = AirConditioner(ip=info_device.ip, device_id=info_device.id, port=info_device.port or 6444)
-    await device.authenticate(token, key)
+    log(f"login SmartHomeCloud OK (regiao {region})")
 
     def to_hex(value):
         if value is None:
             return None
         return value.hex() if isinstance(value, (bytes, bytearray)) else str(value)
 
-    save_state({"ip": device.ip, "device_id": device.id, "token": to_hex(token), "key": to_hex(key)})
-    await device.get_capabilities()
-    await device.refresh()
-    summary = summarize(device)
-    log(f"pareado via SmartHomeCloud: {json.dumps(summary, default=str)}")
-    return device
+    candidates = []
+    for endian in ("little", "big"):
+        udpid = Security.udpid(info_device.id.to_bytes(6, endian)).hex()
+        try:
+            token, key = await cloud.get_token(udpid, info_device.id)
+            candidates.append((endian, token, key))
+            log(f"getToken OK (endian={endian}, tokenlen={len(str(token))}, keylen={len(str(key))})")
+        except Exception as exc:  # noqa: BLE001 - try other endian
+            log(f"getToken endian={endian} falhou: {exc}")
+    if not candidates:
+        raise RuntimeError("SmartHomeCloud nao retornou token/key para este aparelho em nenhum endian.")
+
+    last_exc = None
+    for endian, token, key in candidates:
+        device = AirConditioner(ip=info_device.ip, device_id=info_device.id, port=info_device.port or 6444)
+        try:
+            await device.authenticate(token, key)
+        except Exception as exc:  # noqa: BLE001 - try next candidate
+            last_exc = exc
+            log(f"authenticate endian={endian} recusado pelo aparelho: {exc}")
+            continue
+        log(f"authenticate OK (endian={endian})")
+        save_state({"ip": device.ip, "device_id": device.id, "token": to_hex(token), "key": to_hex(key)})
+        try:
+            await device.get_capabilities()
+            await device.refresh()
+            log(f"pareado via SmartHomeCloud: {json.dumps(summarize(device), default=str)}")
+        except Exception as exc:  # noqa: BLE001 - auth worked; state already saved
+            log(f"auth OK, mas capabilities/refresh falhou (aparelho pareado mesmo assim): {exc}")
+        return device
+
+    raise RuntimeError(
+        f"Cloud login OK e token obtido, mas a autenticacao LAN foi recusada pelo aparelho ({last_exc})."
+    )
 
 
 async def pair_with_regions(account, password, region, ip):
@@ -293,17 +307,17 @@ async def pair_with_regions(account, password, region, ip):
     else:
         attempts = [("smarthome", region), ("nethomeplus", region)]
 
-    last_error = None
+    errors = []
     for cloud_name, r in attempts:
         try:
             if cloud_name == "smarthome":
                 return await pair_via_smarthome(account, password, r, ip)
             return await pair_and_connect(account, password, r, ip)
         except Exception as exc:  # noqa: BLE001 - try next cloud/region
-            last_error = exc
+            errors.append(f"{cloud_name}/{r}: {exc}")
             log(f"{cloud_name}/{r}: {exc}")
     raise RuntimeError(
-        f"Login SmartHome falhou em todas as nuvens/regioes ({', '.join(f'{c} {r}' for c, r in attempts)}): {last_error}. "
+        f"Login SmartHome falhou em todas as nuvens/regioes ({', '.join(f'{c} {r}' for c, r in attempts)}): {'; '.join(errors)[:500]}. "
         "Confira: e-mail EXATO exibido no perfil do app, senha definida para esse e-mail "
         "(contas Google precisam de senha criada no app: conta > seguranca / esqueci a senha) "
         "e em qual app o ar esta cadastrado (SmartHome ou NetHome Plus) — ambos sao tentados aqui."
