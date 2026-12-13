@@ -18,12 +18,15 @@ import {
   currentTotalWatts,
   dailyTotals,
   deviceSamples,
+  effectiveConnectionStatus,
   energyInWindow,
   latestByDevice,
+  livePowerSeries,
   startOfDay,
 } from '../lib/energy';
+import {useNow} from '../lib/useNow';
 import {fmtBrl, fmtHourLabel, fmtKwh, fmtNumber, fmtTime, fmtTimestamp, fmtWatts, pctChange} from '../lib/format';
-import {AnimatedNumber, CHART_COLORS, EnergyBarChart, Sparkline, WattsAreaChart} from '../components/charts';
+import {AnimatedNumber, CHART_COLORS, EnergyBarChart, WattsAreaChart} from '../components/charts';
 import {
   BanknotesIcon,
   BoltIcon,
@@ -48,15 +51,20 @@ export default function OverviewPage() {
   const navigate = useNavigate();
   const {samples, devices, settings} = state;
   const tariff = settings.tariffBrlPerKwh;
-  const now = new Date();
+  const now = useNow(10_000);
   const todayStart = startOfDay(now);
 
   const today = energyInWindow(samples, todayStart, now, tariff);
   const yesterdayWindow = energyInWindow(samples, addDays(todayStart, -1), todayStart, tariff);
   const week = energyInWindow(samples, addDays(todayStart, -6), now, tariff);
   const month = energyInWindow(samples, startOfDay(new Date(now.getFullYear(), now.getMonth(), 1)), now, tariff);
-  const totalWatts = currentTotalWatts(samples);
-  const onlineCount = devices.filter(d => d.connectionStatus === 'online').length;
+  const totalWatts = currentTotalWatts(samples, now);
+  const latestMap = useMemo(() => latestByDevice(samples), [samples]);
+  const onlineCount = devices.filter(
+    d =>
+      effectiveConnectionStatus(d.connectionStatus, latestMap.get(d.id)?.timestamp, now.getTime()) ===
+      'online',
+  ).length;
 
   const todayChange = pctChange(today.kwh, yesterdayWindow.kwh);
   const prevWeek = energyInWindow(samples, addDays(todayStart, -13), addDays(todayStart, -6), tariff);
@@ -81,6 +89,25 @@ export default function OverviewPage() {
         })),
     [samples, todayStart],
   );
+
+  // Trailing live curve (last 30 min) replacing the old readings list.
+  const liveSeries = useMemo(
+    () =>
+      livePowerSeries(samples, now.getTime() - 30 * 60_000, now.getTime()).map(p => ({
+        label: fmtTime(new Date(p.time).toISOString()),
+        value: Math.round(p.value),
+      })),
+    [samples, now],
+  );
+  const liveStats = useMemo(() => {
+    if (liveSeries.length === 0) return null;
+    const values = liveSeries.map(p => p.value);
+    return {
+      min: Math.min(...values),
+      max: Math.max(...values),
+      avg: Math.round(values.reduce((a, b) => a + b, 0) / values.length),
+    };
+  }, [liveSeries]);
 
   const last7 = dailyTotals(samples, 7, now);
   const prev7 = dailyTotals(samples, 14, now).slice(0, 7);
@@ -288,42 +315,42 @@ export default function OverviewPage() {
 
           <VStack gap={2}>
             <HStack hAlign="between" vAlign="center">
-              <Text className="eh-eyebrow">Últimas leituras</Text>
+              <Text className="eh-eyebrow">Potência total — últimos 30 min</Text>
               <Text type="supporting" color="secondary">
-                tempo real
+                ao vivo
               </Text>
             </HStack>
-            {recentSamples.slice(0, 5).map(s => (
-              <HStack
-                key={s.id}
-                hAlign="between"
-                vAlign="center"
-                gap={3}
-                paddingBlock={2}
-                className="eh-live-row"
-              >
-                <VStack gap={0}>
-                  <Text type="body" weight="semibold">
-                    {deviceName(s.deviceId)}
-                  </Text>
-                  <Text type="supporting" color="secondary">
-                    {fmtTime(s.timestamp)}
-                  </Text>
-                </VStack>
-                <Text type="body" weight="semibold">
-                  {fmtWatts(s.watts)}
-                </Text>
-              </HStack>
-            ))}
-            {recentSamples.length === 0 ? (
-              <Text type="supporting" color="secondary">
-                Assim que a primeira amostra real chegar, ela aparece aqui.
+            {liveSeries.length > 1 ? (
+              <>
+                <WattsAreaChart data={liveSeries} name="Watts totais" height={170} animate />
+                {liveStats ? (
+                  <HStack gap={5} wrap="wrap">
+                    <VStack gap={0}>
+                      <Text className="eh-eyebrow">Mínimo</Text>
+                      <Text type="body" weight="semibold">
+                        {fmtWatts(liveStats.min)}
+                      </Text>
+                    </VStack>
+                    <VStack gap={0}>
+                      <Text className="eh-eyebrow">Média</Text>
+                      <Text type="body" weight="semibold">
+                        {fmtWatts(liveStats.avg)}
+                      </Text>
+                    </VStack>
+                    <VStack gap={0}>
+                      <Text className="eh-eyebrow">Máximo</Text>
+                      <Text type="body" weight="semibold">
+                        {fmtWatts(liveStats.max)}
+                      </Text>
+                    </VStack>
+                  </HStack>
+                ) : null}
+              </>
+            ) : (
+              <Text type="body" color="secondary">
+                Assim que as medições recentes chegarem, a curva ao vivo aparece aqui.
               </Text>
-            ) : null}
-            <VStack gap={1} className="eh-spark-wrap">
-              <Text className="eh-eyebrow">Hoje, hora a hora</Text>
-              <Sparkline data={hourly.map(h => h.value)} />
-            </VStack>
+            )}
           </VStack>
         </Grid>
       </Card>

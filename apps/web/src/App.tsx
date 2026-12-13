@@ -39,7 +39,8 @@ import {
   useSession,
 } from './lib/auth';
 import {fmtBrl, fmtWatts} from './lib/format';
-import {currentTotalWatts} from './lib/energy';
+import {currentTotalWatts, effectiveConnectionStatus, latestByDevice} from './lib/energy';
+import {useNow} from './lib/useNow';
 import {BrandMark} from './components/brand';
 
 const NAV_ITEMS = [
@@ -99,7 +100,13 @@ export default function App() {
     };
   }, [session?.id, session?.token]);
 
-  const onlineCount = devices.filter(d => d.connectionStatus === 'online').length;
+  const nowTick = useNow(15_000);
+  const latestById = latestByDevice(samples);
+  const onlineCount = devices.filter(
+    d =>
+      effectiveConnectionStatus(d.connectionStatus, latestById.get(d.id)?.timestamp, nowTick.getTime()) ===
+      'online',
+  ).length;
 
   // API telemetry bridge: backend samples are matched to local devices by
   // externalId (agent, MQTT connectors and the Midea bridge all feed here).
@@ -208,7 +215,7 @@ export default function App() {
     );
   }
 
-  const totalWattsNow = currentTotalWatts(samples);
+  const totalWattsNow = currentTotalWatts(samples, nowTick);
   const currentTitle = pageTitle(location.pathname);
 
   return (

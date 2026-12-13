@@ -7,6 +7,7 @@ import {StatusDot} from '@astryxdesign/core/StatusDot';
 import {Icon} from '@astryxdesign/core/Icon';
 import {ArrowDownIcon, ArrowUpIcon} from '@heroicons/react/24/outline';
 import type {ConnectionStatus, Device} from '../lib/types';
+import {effectiveConnectionStatus} from '../lib/energy';
 import {AnimatedNumber, Sparkline} from './charts';
 
 /** Page frame kept from the Astryx dashboard template (Layout + padding 6, gap 6). */
@@ -131,15 +132,29 @@ export function statusLabel(status: ConnectionStatus): string {
   return 'Desconhecido';
 }
 
-export function DeviceStatus({device}: {device: Device}) {
+export function DeviceStatus({
+  device,
+  lastSeenAt,
+  now,
+}: {
+  device: Device;
+  /** Freshest sample timestamp we hold for this device (drives offline detection). */
+  lastSeenAt?: string | null;
+  now?: Date;
+}) {
+  const status = effectiveConnectionStatus(
+    device.connectionStatus,
+    lastSeenAt,
+    (now ?? new Date()).getTime(),
+  );
   return (
     <HStack gap={2} vAlign="center">
       <StatusDot
-        variant={statusVariant(device.connectionStatus)}
-        label={statusLabel(device.connectionStatus)}
-        isPulsing={device.connectionStatus === 'online'}
+        variant={statusVariant(status)}
+        label={statusLabel(status)}
+        isPulsing={status === 'online'}
       />
-      <Text type="body">{statusLabel(device.connectionStatus)}</Text>
+      <Text type="body">{statusLabel(status)}</Text>
     </HStack>
   );
 }

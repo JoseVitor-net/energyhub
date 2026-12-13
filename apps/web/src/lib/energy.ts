@@ -1,12 +1,39 @@
-import type {TelemetrySample} from './types';
+import type {ConnectionStatus, TelemetrySample} from './types';
 
 /**
  * Energy engine — pure functions, shared algorithm with the API service.
  * Power (W) is integrated over time (trapezoidal) into energy (kWh).
- * A pair of samples separated by more than `maxGapMs` contributes nothing:
- * the device was offline/unknown in between, so we never invent energy.
+ * Senders publish every 5–30s, so a pair of samples separated by more than
+ * `maxGapMs` means the device was offline in between: it contributes
+ * nothing — we never invent energy (or watts) for a silent device.
  */
-export const DEFAULT_MAX_GAP_MS = 90 * 60 * 1000;
+export const DEFAULT_MAX_GAP_MS = 15 * 60 * 1000;
+
+/** No fresh sample for this long => the device is offline (out of live totals). */
+export const OFFLINE_AFTER_MS = 120 * 1000;
+
+export function isFreshSample(
+  timestamp: string | Date,
+  nowMs: number,
+  offlineAfterMs = OFFLINE_AFTER_MS,
+): boolean {
+  const t = timestamp instanceof Date ? timestamp.getTime() : new Date(timestamp).getTime();
+  return !Number.isNaN(t) && nowMs - t <= offlineAfterMs;
+}
+
+/**
+ * Effective status from the freshest sample we hold: recent => online,
+ * stale => offline, never seen => whatever was stored.
+ */
+export function effectiveConnectionStatus(
+  stored: ConnectionStatus | undefined,
+  lastSeenAt: string | Date | null | undefined,
+  nowMs: number = Date.now(),
+  offlineAfterMs = OFFLINE_AFTER_MS,
+): ConnectionStatus {
+  if (!lastSeenAt) return stored ?? 'unknown';
+  return isFreshSample(lastSeenAt, nowMs, offlineAfterMs) ? 'online' : 'offline';
+}
 
 export function sortSamples(samples: TelemetrySample[]): TelemetrySample[] {
   return [...samples].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
@@ -171,11 +198,55 @@ export function latestByDevice(samples: TelemetrySample[]): Map<string, Telemetr
   return map;
 }
 
-/** Total watts right now (sum of each device's latest sample). */
-export function currentTotalWatts(samples: TelemetrySample[]): number {
+/**
+ * Total watts right now — only devices with a fresh sample count.
+ * A device that stopped reporting (process killed, unplugged, no network)
+ * drops out of the live total instead of haunting it with its last reading.
+ */
+export function currentTotalWatts(samples: TelemetrySample[], now: Date = new Date()): number {
+  const nowMs = now.getTime();
   let total = 0;
-  for (const s of latestByDevice(samples).values()) total += s.watts;
+  for (const s of latestByDevice(samples).values()) {
+    if (isFreshSample(s.timestamp, nowMs)) total += s.watts;
+  }
   return total;
+}
+
+export interface LivePowerPoint {
+  time: number; // epoch ms
+  value: number; // summed fresh watts at that moment
+}
+
+/**
+ * Trailing live-power curve: walk samples in time order keeping each
+ * device's latest watts (only while fresh), snapshot the summed total.
+ */
+export function livePowerSeries(
+  samples: TelemetrySample[],
+  fromMs: number,
+  toMs: number,
+  maxPoints = 240,
+): LivePowerPoint[] {
+  const sorted = sortSamples(samples).filter(s => {
+    const t = new Date(s.timestamp).getTime();
+    return t >= fromMs && t <= toMs;
+  });
+  const last = new Map<string, {watts: number; time: number}>();
+  const points: LivePowerPoint[] = [];
+  for (const s of sorted) {
+    const t = new Date(s.timestamp).getTime();
+    last.set(s.deviceId, {watts: s.watts, time: t});
+    let sum = 0;
+    for (const entry of last.values()) {
+      if (t - entry.time <= OFFLINE_AFTER_MS) sum += entry.watts;
+    }
+    points.push({time: t, value: sum});
+  }
+  if (points.length <= maxPoints) return points;
+  const stride = Math.ceil(points.length / maxPoints);
+  const out = points.filter((_, i) => i % stride === 0);
+  if (out[out.length - 1] !== points[points.length - 1]) out.push(points[points.length - 1]);
+  return out;
 }
 
 export function deviceSamples(samples: TelemetrySample[], deviceId: string): TelemetrySample[] {

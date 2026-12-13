@@ -18,10 +18,12 @@ import {
   bucketize,
   deviceSamples,
   energyInWindow,
+  isFreshSample,
   latestByDevice,
   onTimeMs,
   startOfDay,
 } from '../lib/energy';
+import {useNow} from '../lib/useNow';
 import {fmtBrl, fmtDurationMs, fmtHourLabel, fmtKwh, fmtNumber, fmtTime, fmtWatts} from '../lib/format';
 import {WattsAreaChart} from '../components/charts';
 import {DeviceStatus, MetricCard, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
@@ -58,7 +60,9 @@ export default function DeviceDetailPage() {
     () => (id ? deviceSamples(samples, id) : []),
     [samples, id],
   );
+  const currentTime = useNow(10_000);
   const latest = id ? latestByDevice(devSamples).get(id) : undefined;
+  const latestFresh = latest && isFreshSample(latest.timestamp, currentTime.getTime()) ? latest : undefined;
   const today = energyInWindow(devSamples, todayStart, now, tariff);
   const month = energyInWindow(devSamples, monthStart, now, tariff);
   const onMs = onTimeMs(devSamples, todayStart, now);
@@ -190,17 +194,22 @@ export default function DeviceDetailPage() {
       ) : null}
 
       <HStack gap={3} vAlign="center">
-        <DeviceStatus device={device} />
+        <DeviceStatus device={device} lastSeenAt={latest?.timestamp ?? null} now={currentTime} />
         <Text type="supporting" color="secondary">
-          {latest ? `Última medição ${fmtTime(latest.timestamp)}` : 'Sem medições registradas'}
+          {latest
+            ? latestFresh
+              ? `Última medição ${fmtTime(latest.timestamp)}`
+              : `Sem comunicação desde ${fmtTime(latest.timestamp)} — offline`
+            : 'Sem medições registradas'}
         </Text>
       </HStack>
 
       <Grid columns={{minWidth: 200, max: 5, repeat: 'fit'}} gap={4}>
         <MetricCard
           label="Potência instantânea"
-          numericValue={latest?.watts ?? 0}
+          numericValue={latestFresh?.watts ?? 0}
           format={fmtWatts}
+          note={latest && !latestFresh ? 'Offline — última leitura fora da janela ao vivo' : undefined}
         />
         <MetricCard label="Energia hoje" numericValue={today.kwh} format={fmtKwh} />
         <MetricCard

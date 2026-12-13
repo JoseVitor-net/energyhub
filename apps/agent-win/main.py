@@ -229,14 +229,17 @@ def lhm_sensors(state):
         return None
 
 
-def estimate_watts(cpu_pct, gpu, cfg):
+def estimate_watts(cpu_pct, gpu, cfg, monitors=None):
     cpu_w = float(cfg["cpuTdpW"]) * (0.12 + 0.88 * min(100, max(0, cpu_pct)) / 100)
     gpu_w = 0.0
     if gpu and gpu.get("powerW") is not None:
         gpu_w = gpu["powerW"]
     elif float(cfg.get("gpuTdpW", 0)) > 0 and gpu and gpu.get("utilPct") is not None:
         gpu_w = float(cfg["gpuTdpW"]) * gpu["utilPct"] / 100
-    total = float(cfg["baseWatts"]) + cpu_w + gpu_w + float(cfg["monitorCount"]) * float(cfg["monitorWattsEach"])
+    # HDMI/DP carry no power telemetry: screens are counted for real (WMI),
+    # their draw stays an estimate (monitorWattsEach).
+    monitor_count_used = monitors if monitors else float(cfg["monitorCount"])
+    total = float(cfg["baseWatts"]) + cpu_w + gpu_w + float(monitor_count_used) * float(cfg["monitorWattsEach"])
     return round(total, 1)
 
 
@@ -255,7 +258,15 @@ def battery_slope_watts(history, now_ms):
 def collect(cfg, state):
     cpu = cpu_percent()
     gpu = nvidia_gpu()
-    return cpu, gpu, estimate_watts(cpu, gpu, cfg)
+    # Probe connected displays once per run (WMI enumeration is slow-ish);
+    # fall back to the configured count when detection finds nothing.
+    if state.get("detectedMonitors") is None:
+        try:
+            state["detectedMonitors"] = monitor_count()
+        except Exception:
+            state["detectedMonitors"] = 0
+    detected = state.get("detectedMonitors") or None
+    return cpu, gpu, estimate_watts(cpu, gpu, cfg, detected)
 
 
 def is_notebook(cfg):
@@ -619,11 +630,12 @@ class Runner:
         gpu_info = ""
         if gpu:
             gpu_info = f" gpu={gpu['powerW']}W" if gpu.get("powerW") is not None else f" gpu={gpu.get('utilPct')}%"
+        mon_info = f" mon={self.state['detectedMonitors']}" if self.state.get("detectedMonitors") else ""
         self.state["displayWatts"] = watts
         self.state["powerLabel"] = f"na tomada · {source}"
         if self.api.send(sample):
             flushed = self._spool_flush()
-            self.log(f"ok {watts}W [{source}] cpu={round(cpu_pct)}%{bat_pct}{gpu_info}" + (f" (spool: {flushed})" if flushed else ""))
+            self.log(f"ok {watts}W [{source}] cpu={round(cpu_pct)}%{bat_pct}{gpu_info}{mon_info}" + (f" (spool: {flushed})" if flushed else ""))
         else:
             self._spool_append(sample)
             self.log(f"API indisponível — amostra {watts}W [{source}] no spool")

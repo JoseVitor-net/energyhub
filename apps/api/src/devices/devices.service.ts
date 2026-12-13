@@ -9,8 +9,21 @@ import type { CreateDeviceDto, UpdateDeviceDto } from './dto/device.dto.js';
 
 type DeviceRow = Awaited<ReturnType<PrismaService['device']['findMany']>>[number];
 
-function serialize(device: DeviceRow) {
-  return { ...device, source: toContractSource(device.source) };
+/** No fresh sample for this long => offline (senders publish every 5–30s). */
+export const OFFLINE_AFTER_MS = 120 * 1000;
+
+/**
+ * Status is derived from the newest sample we hold: recent => online,
+ * stale => offline (it stopped reporting: killed, unplugged, no network),
+ * never sampled => the stored value.
+ */
+function serialize(device: DeviceRow, lastSeenAt?: Date | null) {
+  const connectionStatus = lastSeenAt
+    ? Date.now() - lastSeenAt.getTime() <= OFFLINE_AFTER_MS
+      ? 'online'
+      : 'offline'
+    : device.connectionStatus;
+  return { ...device, source: toContractSource(device.source), connectionStatus };
 }
 
 @Injectable()
@@ -19,13 +32,23 @@ export class DevicesService {
 
   async list() {
     const rows = await this.prisma.device.findMany({ orderBy: { createdAt: 'asc' } });
-    return rows.map(serialize);
+    const lastSeen = await this.prisma.telemetrySample.groupBy({
+      by: ['deviceId'],
+      _max: { timestamp: true },
+    });
+    const byDevice = new Map(lastSeen.map(r => [r.deviceId, r._max.timestamp]));
+    return rows.map(device => serialize(device, byDevice.get(device.id) ?? null));
   }
 
   async getById(id: string) {
     const device = await this.prisma.device.findUnique({ where: { id } });
     if (!device) throw new NotFoundException('Equipamento não encontrado.');
-    return serialize(device);
+    const latest = await this.prisma.telemetrySample.findFirst({
+      where: { deviceId: id },
+      orderBy: { timestamp: 'desc' },
+      select: { timestamp: true },
+    });
+    return serialize(device, latest?.timestamp ?? null);
   }
 
   async getByExternalId(externalId: string) {

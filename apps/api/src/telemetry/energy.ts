@@ -3,7 +3,9 @@
  * Power (W) integrated trapezoidally over time into energy (kWh).
  * Segments longer than maxGapMs contribute nothing (device offline/unknown).
  */
-export const DEFAULT_MAX_GAP_MS = 90 * 60 * 1000;
+// Senders publish every 5–30s; silence longer than this means offline —
+// never integrate energy across it (same rule as the web engine).
+export const DEFAULT_MAX_GAP_MS = 15 * 60 * 1000;
 
 export interface PowerSample {
   timestamp: Date;

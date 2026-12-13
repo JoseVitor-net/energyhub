@@ -78,11 +78,14 @@ export function WattsAreaChart({
   unit = 'W',
   height = 300,
   name = 'Potência',
+  animate = false,
 }: {
   data: SeriesPoint[];
   unit?: string;
   height?: number;
   name?: string;
+  /** Morph smoothly between updates (live trailing curve). */
+  animate?: boolean;
 }) {
   return (
     <ResponsiveContainer width="100%" height={height}>
@@ -117,7 +120,9 @@ export function WattsAreaChart({
           strokeWidth={2}
           fill="url(#wattsFill)"
           dot={false}
-          isAnimationActive={false}
+          isAnimationActive={animate}
+          animationDuration={animate ? 700 : 0}
+          animationEasing="ease-out"
         />
       </AreaChart>
     </ResponsiveContainer>

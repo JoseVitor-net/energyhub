@@ -6,7 +6,8 @@ import {Card} from '@astryxdesign/core/Card';
 import {Button} from '@astryxdesign/core/Button';
 import {Text} from '@astryxdesign/core/Text';
 import {useEnergyStore} from '../lib/store';
-import {addDays, bucketize, currentTotalWatts, deviceSamples, latestByDevice, startOfDay} from '../lib/energy';
+import {addDays, bucketize, currentTotalWatts, deviceSamples, effectiveConnectionStatus, latestByDevice, startOfDay} from '../lib/energy';
+import {useNow} from '../lib/useNow';
 import {fmtHourLabel, fmtNumber, fmtTime, fmtWatts} from '../lib/format';
 import {AnimatedNumber, Sparkline} from '../components/charts';
 import {ProgressBar} from '@astryxdesign/core/ProgressBar';
@@ -16,8 +17,11 @@ import {BrandMark} from '../components/brand';
 export default function MonitoringPage() {
   const {devices, samples} = useEnergyStore();
   const navigate = useNavigate();
+  const now = useNow(10_000);
   const latest = latestByDevice(samples);
-  const total = currentTotalWatts(samples);
+  const total = currentTotalWatts(samples, now);
+  const statusOf = (d: (typeof devices)[number]) =>
+    effectiveConnectionStatus(d.connectionStatus, latest.get(d.id)?.timestamp, now.getTime());
   const lastAt = samples.length > 0 ? samples[samples.length - 1].timestamp : null;
 
   return (
@@ -41,7 +45,7 @@ export default function MonitoringPage() {
               <AnimatedNumber value={total} format={fmtWatts} />
             </Heading>
             <Text type="supporting" color="secondary">
-              Soma da última medição de cada equipamento monitorado.
+              Soma dos equipamentos comunicando agora — quem fica offline sai da conta.
             </Text>
           </VStack>
         </Card>
@@ -66,8 +70,8 @@ export default function MonitoringPage() {
             </Heading>
             <VStack gap={1}>
               <Text type="body">
-                {devices.filter(d => d.connectionStatus === 'online').length} online ·{' '}
-                {devices.filter(d => d.connectionStatus === 'offline').length} offline
+                {devices.filter(d => statusOf(d) === 'online').length} online ·{' '}
+                {devices.filter(d => statusOf(d) === 'offline').length} offline
               </Text>
               <Text type="supporting" color="secondary">
                 Agente Windows e conectores (MQTT/Midea) enviando amostras em tempo real
@@ -120,7 +124,7 @@ export default function MonitoringPage() {
                     </VStack>
                     <SourceBadge device={device} />
                   </HStack>
-                  <DeviceStatus device={device} />
+                  <DeviceStatus device={device} lastSeenAt={last?.timestamp ?? null} now={now} />
                   <Heading level={2} accessibilityLevel={4}>
                     {last ? <AnimatedNumber value={last.watts} format={fmtWatts} /> : '—'}
                   </Heading>

@@ -10,7 +10,8 @@ import {Table, proportional, pixel} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
 import {deleteDevice, useEnergyStore} from '../lib/store';
 import {usePermissions} from '../lib/auth';
-import {deviceSamples, energyInWindow, latestByDevice, startOfDay} from '../lib/energy';
+import {deviceSamples, effectiveConnectionStatus, energyInWindow, isFreshSample, latestByDevice, startOfDay} from '../lib/energy';
+import {useNow} from '../lib/useNow';
 import {fmtKwh, fmtWatts} from '../lib/format';
 import {DeviceStatus, MetricCard, PageFrame, PageHeader, SourceBadge} from '../components/widgets';
 import {BrandMark} from '../components/brand';
@@ -32,6 +33,7 @@ export default function DevicesPage() {
   const [query, setQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
+  const now = useNow(10_000);
   const latest = latestByDevice(samples);
   const todayStart = startOfDay(new Date());
 
@@ -54,7 +56,7 @@ export default function DevicesPage() {
             device: d,
             name: d.name,
             category: d.category,
-            watts: last ? fmtWatts(last.watts) : '—',
+            watts: last && isFreshSample(last.timestamp, now.getTime()) ? fmtWatts(last.watts) : '—',
             today: fmtKwh(today.kwh),
           };
         }),
@@ -88,7 +90,13 @@ export default function DevicesPage() {
       key: 'device',
       header: 'Estado',
       width: pixel(140),
-      renderCell: (item: DeviceRow) => <DeviceStatus device={item.device} />,
+      renderCell: (item: DeviceRow) => (
+        <DeviceStatus
+          device={item.device}
+          lastSeenAt={latest.get(item.device.id)?.timestamp ?? null}
+          now={now}
+        />
+      ),
     },
     {key: 'watts', header: 'Potência atual', width: pixel(130)},
     {key: 'today', header: 'Energia hoje', width: pixel(130)},
@@ -161,7 +169,7 @@ export default function DevicesPage() {
         <MetricCard label="Equipamentos monitorados" displayValue={String(devices.length)} />
         <MetricCard
           label="Online agora"
-          displayValue={String(devices.filter(d => d.connectionStatus === 'online').length)}
+          displayValue={String(devices.filter(d => effectiveConnectionStatus(d.connectionStatus, latest.get(d.id)?.timestamp, now.getTime()) === 'online').length)}
           note="StatusDot pulsante na tabela abaixo"
         />
         <MetricCard
