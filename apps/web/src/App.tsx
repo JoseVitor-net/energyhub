@@ -88,11 +88,11 @@ export default function App() {
     let cancelled = false;
     void apiMe(session.token).then(user => {
       if (cancelled) return;
-      if (!user) {
+      if (user === 'unauthorized') {
         logout();
         return;
       }
-      updateSessionUser(user);
+      if (user) updateSessionUser(user);
     });
     return () => {
       cancelled = true;

@@ -159,11 +159,17 @@ export async function apiLogin(
   }
 }
 
-export async function apiMe(token: string): Promise<ApiUser | null> {
+export async function apiMe(
+  token: string,
+): Promise<ApiUser | 'unauthorized' | null> {
   try {
     return await apiFetch<ApiUser>('/auth/me', {}, token, 4000);
-  } catch {
-    return null;
+  } catch (error) {
+    // Network/API offline: keep the local session. Only a rejected token logs out.
+    return error instanceof ApiRequestError &&
+      (error.status === 401 || error.status === 403)
+      ? 'unauthorized'
+      : null;
   }
 }
 
