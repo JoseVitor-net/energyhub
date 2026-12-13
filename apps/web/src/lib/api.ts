@@ -1,12 +1,24 @@
 import type {ConnectionStatus, TelemetrySample, TelemetrySource} from './types';
 
 /**
- * API client (NestJS backend). The web app works standalone with the local
- * simulator store; when the API is reachable it is probed for status and its
- * WebSocket telemetry is merged in (matched by device externalId).
+ * API client (NestJS backend). The web app is useless without the API session,
+ * so when the panel is opened from another device on the LAN and the build was
+ * made with a `localhost` URL, we talk to port 3001 on the same host that
+ * served the page.
  */
-export const API_URL: string =
-  (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3001';
+const CONFIGURED_API_URL = import.meta.env.VITE_API_URL as string | undefined;
+
+function resolveApiUrl(): string {
+  const host = window.location.hostname;
+  const localPage = host === 'localhost' || host === '127.0.0.1';
+  const localApi = CONFIGURED_API_URL
+    ? /localhost|127\.0\.0\.1/.test(CONFIGURED_API_URL)
+    : true;
+  if (CONFIGURED_API_URL && (localPage || !localApi)) return CONFIGURED_API_URL;
+  return `${window.location.protocol}//${host}:3001`;
+}
+
+export const API_URL: string = resolveApiUrl();
 
 async function fetchWithTimeout(path: string, ms = 2500, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
