@@ -26,8 +26,12 @@ watts ≈ baseWatts
 ```
 
 - CPU: contador `\Processor(_Total)\% Processor Time` (fallback CIM `Win32_Processor.LoadPercentage`). Rodando como SYSTEM, o `typeperf` funciona sem o grupo “Usuários de Log de Desempenho”.
-- Ajuste no `agent.config.json`: `cpuTdpW` (ex.: 35W laptop Intel, 65W desktop Ryzen, 125W Intel desktop), `baseWatts` (placa-mãe/RAM/SSD/fans: ~15W laptop, ~40W desktop), `gpuTdpW` (só se não houver nvidia-smi), `monitorCount`/`monitorWattsEach`.
+- Ajuste no `agent.config.json`: `cpuTdpW` (ex.: 15W laptop Intel U-series, 35W laptop H-series, 65W desktop Ryzen, 125W Intel desktop), `baseWatts` (placa-mãe/RAM/SSD/fans: ~5–15W laptop, ~40W desktop), `gpuTdpW` (só se não houver nvidia-smi), `monitorCount`/`monitorWattsEach`.
 - Para precisão de laboratório: meça o PC numa tomada inteligente por 1h e calibre `baseWatts` pela diferença.
+
+### Medição real de bateria (laptops, desplugado)
+
+Quando o laptop está **descarregando**, o agente ignora a estimativa e publica os **watts reais de descarga** calculados de `root\wmi` (`BatteryStatus.RemainingCapacity` ÷ `BatteryFullChargedCapacity`, ΔmWh/Δtempo em janela ≥45s) — é o consumo do sistema inteiro naquele momento (log: `[bateria (real)]`). No plugue (AC), volta à estimativa por TDP, calibrada para ficar perto da descarga medida no mesmo workload. Nenhum software mede watts totais reais no AC para todo PC: aí o caminho real é tomada inteligente (Shelly/Tapo com medição) ou sensores de placa via LibreHardwareMonitor (CPU package power/GPU reais, cobertura parcial).
 
 ## Instalar (nesta máquina ou em qualquer PC Windows)
 

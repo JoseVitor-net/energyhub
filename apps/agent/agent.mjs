@@ -9,14 +9,15 @@
  * Installed to run at boot (Scheduled Task "EnergyHub Agent", SYSTEM) via
  * install.ps1 — survives reboots and works before user logon.
  *
- * Honesty note: most PCs don't expose whole-system watts. CPU power is
- * ESTIMATED from the configured TDP x utilization; an NVIDIA GPU reports
- * real board power via nvidia-smi when present. Tune `cpuTdpW`, `baseWatts`
- * and `monitorCount` in agent.config.json for your machine. For laboratory
- * accuracy, measure the PC on a smart plug and calibrate `baseWatts`.
+ * Honesty note: most PCs don't expose whole-system watts on AC power. CPU
+ * power is ESTIMATED from the configured TDP x utilization there; an NVIDIA
+ * GPU reports real board power via nvidia-smi when present. On battery
+ * (laptops), discharge watts are MEASURED from root\wmi capacity deltas.
+ * Tune `cpuTdpW`, `baseWatts` and `monitorCount` in agent.config.json.
+ * For laboratory accuracy on AC, measure the PC on a smart plug.
  */
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +30,32 @@ const CONFIG_PATH = join(DIR, 'agent.config.json');
 const LOG_PATH = join(DIR, 'agent.log');
 const SPOOL_PATH = join(DIR, 'agent-spool.jsonl');
 const SPOOL_MAX_LINES = 5000;
+const LOCK_PATH = join(DIR, 'agent.pid');
+
+/** Single-instance guard: a second loop process would double-send telemetry. */
+function acquireLock() {
+  if (existsSync(LOCK_PATH)) {
+    const pid = Number(readFileSync(LOCK_PATH, 'utf8').trim());
+    if (pid && pid !== process.pid) {
+      try {
+        process.kill(pid, 0);
+        return false; // previous owner still alive
+      } catch {
+        // stale lock from a dead process — take over
+      }
+    }
+  }
+  writeFileSync(LOCK_PATH, String(process.pid));
+  return true;
+}
+
+function releaseLock() {
+  try {
+    if (readFileSync(LOCK_PATH, 'utf8').trim() === String(process.pid)) rmSync(LOCK_PATH);
+  } catch {
+    // best-effort
+  }
+}
 
 function log(message) {
   const line = `[${new Date().toISOString()}] ${message}`;
@@ -152,6 +179,47 @@ async function collectSample(config) {
   const gpu = await collectNvidiaGpu();
   const watts = estimateWatts({ cpuPct, gpu }, config);
   return { cpuPct: Math.round(cpuPct * 10) / 10, gpu, watts };
+}
+
+/**
+ * Real battery discharge measurement (laptops): root\wmi exposes remaining
+ * and full-charge capacity in mWh. (delta mWh / delta time) = real watts
+ * drawn from the battery — the whole system at that moment. Only valid
+ * while discharging (unplugged); on AC power there is no battery-side
+ * measurement, so the TDP estimate remains the fallback.
+ */
+async function collectBattery() {
+  const ps =
+    "$s=Get-CimInstance -Namespace root\\wmi -ClassName BatteryStatus;" +
+    "$c=Get-CimInstance -Namespace root\\wmi -ClassName BatteryFullChargedCapacity;" +
+    '[PSCustomObject]@{PowerOnline=$s.PowerOnline;Discharging=$s.Discharging;RemainingCapacity=$s.RemainingCapacity;FullChargedCapacity=$c.FullChargedCapacity} | ConvertTo-Json -Compress';
+  const { stdout } = await execFileAsync(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command', ps],
+    { timeout: 12000, windowsHide: true },
+  );
+  const parsed = JSON.parse(stdout.trim());
+  const row = Array.isArray(parsed) ? parsed[0] : parsed;
+  if (!row || row.RemainingCapacity == null) return null;
+  return {
+    powerOnline: Boolean(row.PowerOnline),
+    discharging: Boolean(row.Discharging),
+    remainingMwh: Number(row.RemainingCapacity),
+    fullMwh: row.FullChargedCapacity != null ? Number(row.FullChargedCapacity) : null,
+  };
+}
+
+/** Discharge watts from capacity history (needs a >=45s-old sample). */
+function batteryDischargeWatts(history, now) {
+  const candidates = history.filter((h) => now - h.t >= 45_000 && now - h.t <= 240_000 && h.discharging);
+  if (candidates.length === 0) return null;
+  const old = candidates[0]; // oldest within the window -> best slope
+  const current = history[history.length - 1];
+  if (!current?.discharging) return null;
+  const deltaMwh = old.remainingMwh - current.remainingMwh;
+  const hours = (now - old.t) / 3_600_000;
+  if (deltaMwh < 0 || hours <= 0) return null;
+  return Math.round(((deltaMwh / 1000) / hours) * 10) / 10;
 }
 
 // ------------------------------------------------------------------- API
@@ -319,11 +387,11 @@ async function setup(args) {
     deviceId: existing.deviceId,
     accessToken: existing.accessToken,
     intervalSec: Number(args.interval ?? existing.intervalSec ?? 5),
-    cpuTdpW: Number(args.cpuTdp ?? existing.cpuTdpW ?? 35),
-    gpuTdpW: Number(args.gpuTdp ?? existing.gpuTdpW ?? 0),
-    baseWatts: Number(args.baseWatts ?? existing.baseWatts ?? 15),
+    cpuTdpW: Number(args['cpu-tdp'] ?? args.cpuTdp ?? existing.cpuTdpW ?? 35),
+    gpuTdpW: Number(args['gpu-tdp'] ?? args.gpuTdp ?? existing.gpuTdpW ?? 0),
+    baseWatts: Number(args['base-watts'] ?? args.baseWatts ?? existing.baseWatts ?? 15),
     monitorCount: Number(args.monitors ?? existing.monitorCount ?? 1),
-    monitorWattsEach: Number(args.monitorWatts ?? existing.monitorWattsEach ?? 18),
+    monitorWattsEach: Number(args['monitor-watts'] ?? args.monitorWatts ?? existing.monitorWattsEach ?? 18),
   };
   log(`setup: ${config.apiUrl} como ${config.email}, dispositivo ${config.externalId}`);
   delete config.accessToken;
@@ -340,7 +408,29 @@ async function tick(config, state) {
   if (state.busy) return;
   state.busy = true;
   try {
-    const { cpuPct, gpu, watts } = await collectSample(config);
+    const { cpuPct, gpu, watts: estimatedWatts } = await collectSample(config);
+
+    // Real battery discharge (laptops, unplugged) beats the TDP estimate.
+    let watts = estimatedWatts;
+    let wattsSource = 'estimado';
+    let battery = null;
+    try {
+      battery = await collectBattery();
+    } catch {
+      battery = null;
+    }
+    if (battery && battery.remainingMwh != null) {
+      state.batteryHistory ??= [];
+      const nowMs = Date.now();
+      state.batteryHistory.push({ t: nowMs, ...battery });
+      state.batteryHistory = state.batteryHistory.filter((h) => nowMs - h.t <= 300_000);
+      const real = battery.discharging ? batteryDischargeWatts(state.batteryHistory, nowMs) : null;
+      if (real != null && real > 0) {
+        watts = real;
+        wattsSource = 'bateria (real)';
+      }
+    }
+
     const sample = {
       deviceId: config.deviceId,
       timestamp: new Date().toISOString(),
@@ -348,12 +438,16 @@ async function tick(config, state) {
       source: 'windows-agent',
     };
     const sent = await sendSample(config, sample).catch(() => false);
+    const batteryInfo =
+      battery && battery.fullMwh
+        ? ` bat=${Math.round((battery.remainingMwh / battery.fullMwh) * 100)}%`
+        : '';
     if (sent) {
       const flushed = await spoolFlush(config).catch(() => 0);
-      log(`ok ${watts}W cpu=${cpuPct}%${gpu ? ` gpu=${gpu.powerW ?? gpu.utilPct ?? '?'}${gpu.powerW != null ? 'W' : '%'}` : ''}${flushed ? ` (spool liberado: ${flushed})` : ''}`);
+      log(`ok ${watts}W [${wattsSource}] cpu=${cpuPct}%${batteryInfo}${gpu ? ` gpu=${gpu.powerW ?? gpu.utilPct ?? '?'}${gpu.powerW != null ? 'W' : '%'}` : ''}${flushed ? ` (spool liberado: ${flushed})` : ''}`);
     } else {
       spoolAppend(sample);
-      log(`API indisponível — amostra ${watts}W guardada no spool`);
+      log(`API indisponível — amostra ${watts}W [${wattsSource}] guardada no spool`);
     }
   } catch (err) {
     log(`tick falhou: ${String(err)}`);
@@ -374,7 +468,8 @@ async function main() {
 
   if (args['dry-run']) {
     const m = await collectSample(config ?? {});
-    console.log(JSON.stringify(m, null, 2));
+    const battery = await collectBattery().catch(() => null);
+    console.log(JSON.stringify({ ...m, battery }, null, 2));
     return;
   }
 
@@ -392,12 +487,17 @@ async function main() {
     return;
   }
 
+  if (!acquireLock()) {
+    log('Outra instância do agente já está rodando — encerrando esta.');
+    process.exit(1);
+  }
   log(`EnergyHub Agent iniciado — ${config.deviceName} (${config.externalId}) a cada ${config.intervalSec}s para ${config.apiUrl}`);
   const state = { busy: false };
   await tick(config, state);
   const timer = setInterval(() => void tick(config, state), Math.max(1, Number(config.intervalSec ?? 5)) * 1000);
   const shutdown = () => {
     clearInterval(timer);
+    releaseLock();
     log('EnergyHub Agent encerrado');
     process.exit(0);
   };

@@ -1,4 +1,5 @@
 agent.config.json
+agent.pid
 agent.log
 agent.log.old
 agent-spool.jsonl
