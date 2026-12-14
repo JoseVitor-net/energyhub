@@ -142,6 +142,33 @@ export default function DeviceDetailPage() {
         ]
       : []),
     {label: 'Identificador', value: device.externalId},
+    ...(latest?.estimated
+      ? [
+          {
+            label: 'Origem dos watts',
+            value:
+              device.source === 'windows-agent'
+                ? 'Estimado pelo agente (TDP/sensores) — não é medição na tomada'
+                : 'Estimado pelo agente',
+          },
+        ]
+      : []),
+    ...(latest?.batteryPct != null
+      ? [
+          {
+            label: 'Bateria',
+            value: `${latest.batteryPct}%${
+              latest.powerState === 'ac_charging'
+                ? ' · na tomada, carregando'
+                : latest.powerState === 'ac_not_charging'
+                  ? ' · na tomada, sem carregar'
+                  : latest.powerState === 'battery_discharging'
+                    ? ' · só na bateria'
+                    : ''
+            }`,
+          },
+        ]
+      : []),
     {label: 'Protocolo', value: device.protocol},
     {label: 'Fonte dos dados', value: device.source === 'simulator' ? 'Simulador' : device.source},
     {label: 'Cadastrado em', value: new Date(device.createdAt).toLocaleDateString('pt-BR')},

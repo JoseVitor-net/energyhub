@@ -11,7 +11,39 @@ import type {ConnectionStatus, TelemetrySample, TelemetrySource} from './types';
  */
 const CONFIGURED_API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
 
+/** Smart connection override (Settings): user-chosen server address, wins over all. */
+export const SERVER_URL_KEY = 'energyhub.serverUrl';
+
+export function getStoredServerUrl(): string {
+  try {
+    return localStorage.getItem(SERVER_URL_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setStoredServerUrl(url: string): void {
+  try {
+    if (url) localStorage.setItem(SERVER_URL_KEY, url);
+    else localStorage.removeItem(SERVER_URL_KEY);
+  } catch {
+    // storage unavailable — the override simply does not persist
+  }
+}
+
+function normalizeServerUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
 function resolveApiUrl(): string {
+  const stored = normalizeServerUrl(getStoredServerUrl());
+  if (stored) return stored;
   if (CONFIGURED_API_URL) return CONFIGURED_API_URL;
   const {protocol, hostname, port, origin} = window.location;
   if (port === '5173' || port === '4173') return `${protocol}//${hostname}:3001`;
@@ -19,6 +51,44 @@ function resolveApiUrl(): string {
 }
 
 export const API_URL: string = resolveApiUrl();
+
+export type ConnectionKind = 'Local' | 'Nuvem';
+
+/** Where the panel is actually talking to: LAN/host-local vs public cloud. */
+export function connectionKind(apiUrl: string = API_URL): ConnectionKind {
+  let hostname = '';
+  try {
+    hostname = new URL(apiUrl).hostname.toLowerCase();
+  } catch {
+    return 'Nuvem';
+  }
+  if (
+    hostname === 'localhost' ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.lan') ||
+    /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostname) ||
+    hostname === '::1'
+  ) {
+    return 'Local';
+  }
+  return 'Nuvem';
+}
+
+/** Probe a candidate server address (Smart Connection): /health must answer. */
+export async function probeServerUrl(raw: string): Promise<{ok: boolean; kind: ConnectionKind | null}> {
+  const origin = normalizeServerUrl(raw);
+  if (!origin) return {ok: false, kind: null};
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(`${origin}/health`, {signal: controller.signal});
+    return {ok: res.ok, kind: res.ok ? connectionKind(origin) : null};
+  } catch {
+    return {ok: false, kind: null};
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
 async function fetchWithTimeout(path: string, ms = 2500, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
@@ -229,6 +299,9 @@ export interface ApiTelemetryPayload {
   cumulativeKwh?: number | null;
   source?: TelemetrySample['source'];
   externalId?: string | null;
+  estimated?: boolean;
+  batteryPct?: number | null;
+  powerState?: string | null;
 }
 
 export interface ApiDeviceRecord {

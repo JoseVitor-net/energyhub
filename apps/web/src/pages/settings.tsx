@@ -8,7 +8,16 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {Badge} from '@astryxdesign/core/Badge';
 import {useQuery} from '@tanstack/react-query';
 import {updateSettings, useEnergyStore} from '../lib/store';
-import {apiChangePassword, apiHealth, ApiRequestError} from '../lib/api';
+import {
+  API_URL,
+  apiChangePassword,
+  apiHealth,
+  ApiRequestError,
+  connectionKind,
+  getStoredServerUrl,
+  probeServerUrl,
+  setStoredServerUrl,
+} from '../lib/api';
 import {INTEGRATION_SOURCES} from '../lib/types';
 import {fmtBrl} from '../lib/format';
 import {
@@ -36,6 +45,32 @@ export default function SettingsPage() {
   const [passwordBusy, setPasswordBusy] = useState(false);
 
   const health = useQuery({queryKey: ['api-health'], queryFn: apiHealth, retry: false});
+  const [serverDraft, setServerDraft] = useState(getStoredServerUrl());
+  const [serverNote, setServerNote] = useState<string | undefined>(undefined);
+  const [serverBusy, setServerBusy] = useState(false);
+
+  const saveServer = async (clear: boolean) => {
+    setServerBusy(true);
+    setServerNote(undefined);
+    try {
+      const value = clear ? '' : serverDraft.trim();
+      if (value) {
+        const probe = await probeServerUrl(value);
+        if (!probe.ok) {
+          setServerNote('Não consegui contatar esse servidor (/health não respondeu). Nada foi salvo.');
+          return;
+        }
+        setStoredServerUrl(value);
+        setServerNote(`Servidor salvo (${probe.kind}). O painel recarrega para usar o novo endereço.`);
+      } else {
+        setStoredServerUrl('');
+        setServerNote('Endereço personalizado removido. O painel volta a usar o endereço desta página.');
+      }
+      window.setTimeout(() => window.location.reload(), 900);
+    } finally {
+      setServerBusy(false);
+    }
+  };
 
   useEffect(() => {
     setTariffDraft(String(settings.tariffBrlPerKwh).replace('.', ','));
@@ -169,6 +204,50 @@ export default function SettingsPage() {
             MQTT/Tasmota/Shelly/ESPHome e Midea. Sem a API, o painel fica sem
             dados ao vivo — nada é simulado.
           </Text>
+          <VStack gap={3}>
+            <Text type="body" weight="semibold">
+              Conexão inteligente (este dispositivo)
+            </Text>
+            <HStack gap={2} vAlign="center">
+              <Badge label={`Conectado: ${connectionKind()}`} variant="info" />
+              <Text type="supporting" color="secondary">
+                {API_URL}
+              </Text>
+            </HStack>
+            <Text type="supporting" color="secondary">
+              Em casa, o painel fala direto com o servidor local; fora, usa o
+              endereço público (nuvem/túnel) — a mesma origem do site. Se este
+              dispositivo precisa de outro endereço (ex.: IP do PC de casa ao
+              abrir a nuvem, ou o inverso), informe abaixo: ele é testado
+              (/health) antes de salvar e vale só neste navegador.
+            </Text>
+            <HStack gap={3} vAlign="end" wrap="wrap">
+              <TextInput
+                label="Endereço do servidor (vazio = o da página)"
+                placeholder="http://192.168.0.10:8080 ou https://painel.exemplo.com"
+                value={serverDraft}
+                onChange={setServerDraft}
+                width={420}
+              />
+              <Button
+                label={serverBusy ? 'Testando…' : 'Salvar e testar'}
+                variant="secondary"
+                isDisabled={serverBusy}
+                onClick={() => void saveServer(false)}
+              />
+              <Button
+                label="Limpar e usar o da página"
+                variant="ghost"
+                isDisabled={serverBusy}
+                onClick={() => void saveServer(true)}
+              />
+            </HStack>
+            {serverNote ? (
+              <Text type="supporting" color="secondary">
+                {serverNote}
+              </Text>
+            ) : null}
+          </VStack>
           <VStack gap={2}>
             <Text type="body" weight="semibold">
               Conectores ativos

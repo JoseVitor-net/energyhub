@@ -14,6 +14,13 @@ const queryClient = new QueryClient({
   defaultOptions: {queries: {retry: false, refetchOnWindowFocus: false}},
 });
 
+// PWA: installable on Android/desktop; the SW only caches the app shell.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  });
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <BrowserRouter>

@@ -61,6 +61,10 @@ export interface TelemetrySample {
   cumulativeKwh?: number | null;
   source: TelemetrySource;
   externalId?: string | null;
+  /** Agent-computed watts (not a physical measurement). */
+  estimated?: boolean;
+  batteryPct?: number | null;
+  powerState?: string | null;
 }
 
 export interface Settings {

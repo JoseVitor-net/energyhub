@@ -128,6 +128,12 @@ export default function MonitoringPage() {
                   <Heading level={2} accessibilityLevel={4}>
                     {last ? <AnimatedNumber value={last.watts} format={fmtWatts} /> : '—'}
                   </Heading>
+                  {last?.estimated ? (
+                    <Text type="supporting" color="secondary">
+                      estimado pelo agente
+                      {last.batteryPct != null ? ` · bateria ${last.batteryPct}%` : ''}
+                    </Text>
+                  ) : null}
                   {spark.length > 1 ? <Sparkline data={spark} /> : null}
                   <Text type="supporting" color="secondary">
                     {last

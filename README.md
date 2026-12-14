@@ -157,6 +157,17 @@ Em qualquer opção de túnel, configure o agente com a URL pública em **⚙ Aj
 - Motor de energia: integração trapezoidal; lacunas longas (offline) não geram energia fictícia. W ≠ kWh em toda a UI/código.
 - WebSocket: evento `telemetry` a cada nova amostra; a conexão exige o mesmo JWT (`auth.token`).
 
+## Sincronização offline, bateria inteligente e app
+
+Evolução da plataforma (preservando monitoramento de desktop, notebook e ar-condicionado já existentes):
+
+- **Fila offline persistente (agente Windows):** toda amostra é gravada **antes** do envio numa fila **SQLite (WAL)** em `C:\ProgramData\EnergyHub\agent-queue.db`, com `clientSampleId` único — o servidor deduplica retries por esse ID (além da idempotência device+timestamp+fonte). O envio sai em ordem cronológica, com backoff exponencial (5s→5min) e descarte após 100 tentativas. Reiniciar/desligar no meio não perde nada; o spool JSONL antigo é migrado automaticamente. A janela do agente mostra `Sincronização: conectado/desconectado/sincronizando · N pendente(s)`. Testes da fila: `cd apps/agent-win && python -m unittest test_agent_queue -v`.
+- **Notebook (3 estados):** o agente distingue `battery_discharging` (só bateria — coleta de rede pausada, nada contado), `ac_charging` (tomada carregando) e `ac_not_charging` (tomada sem carregar: bateria cheia/otimização), registra eventos de transição no log, e envia `batteryPct`/`powerState` (e tensão, **somente quando o driver a expõe** — muitos não expõem; nada é inventado). A taxa de carga vem da inclinação do restante de carga (W de carga da bateria ≠ consumo total do equipamento). No painel, os detalhes do equipamento mostram bateria/estado da última amostra.
+- **Desktop (honestidade de medição):** os watts do agente são **estimativa** (TDP×uso de CPU + GPU + base + monitores reais contados via WMI, ou sensor LHM parcial) e vão marcados `estimated: true` — o painel rotula "estimado pelo agente". Medição física na tomada continua exigindo tomada medida (Shelly/Tasmota via MQTT).
+- **Energy Cloud API:** a mesma API atual já é a nuvem — o painel é servido na mesma origem do proxy REST/WebSocket (ver Acesso remoto), agentes só fazem conexões de saída, e o servidor guarda as últimas medições mesmo com o PC desligado (status por frescor de 120s). Autenticação de agentes = conta Editor/Admin (JWT) + identidade do dispositivo (`deviceId`/`externalId`); cada instalação gera amostras com `clientSampleId` próprio.
+- **Conexão inteligente (Fase 5):** o painel detecta o tipo de conexão pela URL efetiva (**Local** × **Nuvem**, selo no topo) e permite fixar um endereço de servidor por dispositivo em **Configurações → Conexão inteligente** (testado via `/health` antes de salvar; vale só naquele navegador/dispositivo).
+- **App Android (Fase 6):** o painel web é agora um **PWA instalável** (manifest + ícones + service worker só do app-shell; API/WebSocket nunca são cacheados) — no Android, "Instalar app" a partir do navegador, com a mesma identidade visual dark/lime, dashboard/monitoramento/histórico/relatórios reais e layout mobile-first. Um app nativo (Expo/React Native) segue como evolução futura sobre estas mesmas APIs — nada de dados fictícios em nenhuma das telas.
+
 ## Contas e permissões
 
 | Perfil | Ver painel | Editar equipamentos / medições | Alterar tarifa | Gerenciar usuários |

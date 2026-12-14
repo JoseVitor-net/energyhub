@@ -31,7 +31,14 @@ import SettingsPage from './pages/settings';
 import LoginPage from './pages/login';
 import UsersPage from './pages/users';
 import {addSamples, getState, purgeSeededSimulators, setDeviceStatus, upsertApiDevice, useEnergyStore} from './lib/store';
-import {apiHealth, apiMe, fetchApiDevices, fetchApiTelemetry, subscribeApiTelemetry} from './lib/api';
+import {
+  apiHealth,
+  apiMe,
+  connectionKind,
+  fetchApiDevices,
+  fetchApiTelemetry,
+  subscribeApiTelemetry,
+} from './lib/api';
 import {
   ROLE_LABEL,
   logout,
@@ -141,6 +148,9 @@ export default function App() {
                   cumulativeKwh: s.cumulativeKwh ?? null,
                   source: s.source ?? 'rest',
                   externalId: s.externalId ?? apiDevice.externalId,
+                  estimated: s.estimated ?? false,
+                  batteryPct: s.batteryPct ?? null,
+                  powerState: s.powerState ?? null,
                 })),
               );
             }
@@ -166,6 +176,9 @@ export default function App() {
               cumulativeKwh: payload.cumulativeKwh ?? null,
               source: payload.source ?? 'rest',
               externalId: payload.externalId ?? local.externalId,
+              estimated: payload.estimated ?? false,
+              batteryPct: payload.batteryPct ?? null,
+              powerState: payload.powerState ?? null,
             },
           ]);
         });
@@ -293,6 +306,7 @@ export default function App() {
           }
           endContent={
             <HStack gap={3} vAlign="center">
+              <Badge label={connectionKind()} variant="neutral" />
               <HStack gap={2} vAlign="center" className="eh-live-pill">
                 <Text type="supporting">
                   {devices.length > 0 ? fmtWatts(totalWattsNow) : 'Sem dados'}
