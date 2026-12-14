@@ -1,0 +1,16 @@
+name = "energyhub-cloud"
+main = "src/index.mjs"
+compatibility_date = "2026-01-01"
+
+# Public edge only. The origin EnergyHub API (NestJS + PostgreSQL) remains the
+# single source of truth — set ORIGIN_API_URL to its public/tunnel address:
+#   wrangler secret put ORIGIN_API_URL   (or vars below for non-secret URLs)
+# [vars]
+# ORIGIN_API_URL = "https://painel.seudominio.com"
+
+# Edge rate limiting (100 req/60s per IP+route-class). The origin also keeps
+# its own limiter + login brake as defense in depth.
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 100, period = 60 }

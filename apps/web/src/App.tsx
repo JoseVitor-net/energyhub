@@ -33,6 +33,7 @@ import UsersPage from './pages/users';
 import {addSamples, getState, purgeSeededSimulators, setDeviceStatus, upsertApiDevice, useEnergyStore} from './lib/store';
 import {
   apiHealth,
+  apiLogout,
   apiMe,
   connectionKind,
   fetchApiDevices,
@@ -330,6 +331,7 @@ export default function App() {
                 isIconOnly
                 icon={<Icon icon={ArrowRightOnRectangleIcon} size="sm" />}
                 onClick={() => {
+                  void apiLogout(session.token);
                   logout();
                   navigate('/login');
                 }}

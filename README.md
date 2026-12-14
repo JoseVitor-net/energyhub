@@ -168,6 +168,16 @@ Evolução da plataforma (preservando monitoramento de desktop, notebook e ar-co
 - **Conexão inteligente (Fase 5):** o painel detecta o tipo de conexão pela URL efetiva (**Local** × **Nuvem**, selo no topo) e permite fixar um endereço de servidor por dispositivo em **Configurações → Conexão inteligente** (testado via `/health` antes de salvar; vale só naquele navegador/dispositivo).
 - **App Android (Fase 6):** o painel web é agora um **PWA instalável** (manifest + ícones + service worker só do app-shell; API/WebSocket nunca são cacheados) — no Android, "Instalar app" a partir do navegador, com a mesma identidade visual dark/lime, dashboard/monitoramento/histórico/relatórios reais e layout mobile-first. Um app nativo (Expo/React Native) segue como evolução futura sobre estas mesmas APIs — nada de dados fictícios em nenhuma das telas.
 
+## Energy Cloud, identidade e segurança
+
+Arquitetura completa em [`docs/cloud-architecture.md`](docs/cloud-architecture.md). Resumo do que está implementado:
+
+- **Borda Cloudflare (`apps/cloud-worker`)**: Worker com API versionada `/api/v1`, HTTPS, rate limiting e proxy para esta API — o PostgreSQL continua sendo a **única** fonte de dados (sem banco duplicado). Deploy: `wrangler deploy` com `ORIGIN_API_URL` secreto.
+- **Energy Identity**: senhas (bcrypt), refresh tokens rotativos com revogação, sessões listáveis/revogáveis, recuperação de senha por token único, **login com Google** (OIDC, requer `GOOGLE_CLIENT_ID` + `VITE_GOOGLE_CLIENT_ID`) e **passkeys WebAuthn** (biometria do sistema via autenticador — validação com aparelho real pendente).
+- **Tokens de agente por instalação**: cada PC usa seu próprio `eh_agent_…` (escopo de um equipamento, revogável no painel em Equipamentos → token do agente), sem compartilhar a senha pessoal.
+- **Notificações**: equipamento offline/voltou e consumo alto geram notificações persistidas no painel; tokens push são registráveis (envio FCM entra com projeto Firebase).
+- **App Android**: PWA instalável com a mesma identidade do painel (ver seção anterior).
+
 ## Contas e permissões
 
 | Perfil | Ver painel | Editar equipamentos / medições | Alterar tarifa | Gerenciar usuários |

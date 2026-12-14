@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState} from 'react';
 import {useNavigate, useParams} from 'react-router-dom';
 import {VStack, HStack} from '@astryxdesign/core/Layout';
 import {Grid} from '@astryxdesign/core/Grid';
@@ -9,7 +9,14 @@ import {TextInput} from '@astryxdesign/core/TextInput';
 import {Table, proportional, pixel} from '@astryxdesign/core/Table';
 import type {TableColumn} from '@astryxdesign/core/Table';
 import {addManualReading, useEnergyStore} from '../lib/store';
-import {downloadAgentPackage} from '../lib/api';
+import {
+  apiCreateAgentToken,
+  apiListAgentTokens,
+  apiRevokeAgentToken,
+  downloadAgentPackage,
+  type AgentTokenRecord,
+} from '../lib/api';
+import {useSession} from '../lib/auth';
 import {usePermissions} from '../lib/auth';
 import {Icon} from '@astryxdesign/core/Icon';
 import {ArrowDownTrayIcon} from '@heroicons/react/24/outline';
@@ -35,6 +42,100 @@ interface ReadingRow extends Record<string, unknown> {
   voltage: string;
   current: string;
   source: string;
+}
+
+/** Local store ids are `api-<apiId>` for API-merged devices. */
+function realDeviceId(localId: string): string {
+  return localId.startsWith('api-') ? localId.slice(4) : localId;
+}
+
+function AgentTokenPanel({deviceId}: {deviceId: string}) {
+  const session = useSession();
+  const [tokens, setTokens] = useState<AgentTokenRecord[]>([]);
+  const [freshToken, setFreshToken] = useState<string | undefined>(undefined);
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+
+  const reload = useCallback(async () => {
+    if (!session) return;
+    try {
+      setTokens(await apiListAgentTokens(session.token, deviceId));
+    } catch {
+      setError('Não consegui listar os tokens do agente.');
+    }
+  }, [session, deviceId]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  if (!session) return null;
+  return (
+    <Card padding={6}>
+      <VStack gap={3}>
+        <Heading level={4} accessibilityLevel={3}>
+          Token do agente (identidade desta instalação)
+        </Heading>
+        <Text type="body" color="secondary">
+          Cada agente usa seu próprio token — sem compartilhar sua senha pessoal.
+          O token vale só para este equipamento, pode ser revogado a qualquer
+          momento e é mostrado uma única vez: cole nos Ajustes do agente
+          (campo “Token do agente”) ou no pacote configurado.
+        </Text>
+        {freshToken ? (
+          <VStack gap={1}>
+            <Text type="body" weight="semibold">
+              Novo token (copie agora — não será exibido de novo):
+            </Text>
+            <Text type="supporting">{freshToken}</Text>
+          </VStack>
+        ) : null}
+        {tokens.map(t => (
+          <HStack key={t.id} hAlign="between" vAlign="center" gap={3} wrap="wrap">
+            <Text type="supporting" color="secondary">
+              {t.label ?? 'Token do agente'} · criado em{' '}
+              {new Date(t.createdAt).toLocaleDateString('pt-BR')}
+              {t.lastUsedAt ? ` · último uso ${new Date(t.lastUsedAt).toLocaleString('pt-BR')}` : ' · nunca usado'}
+            </Text>
+            <Button
+              label="Revogar"
+              variant="ghost"
+              size="sm"
+              onClick={async () => {
+                await apiRevokeAgentToken(session.token, t.id);
+                void reload();
+              }}
+            />
+          </HStack>
+        ))}
+        {error ? (
+          <Text type="supporting" color="secondary">
+            {error}
+          </Text>
+        ) : null}
+        <HStack>
+          <Button
+            label={busy ? 'Gerando…' : 'Gerar token para este agente'}
+            variant="secondary"
+            isDisabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(undefined);
+              try {
+                const created = await apiCreateAgentToken(session.token, deviceId, 'Agente Windows');
+                setFreshToken(created.token);
+                void reload();
+              } catch {
+                setError('Não consegui gerar o token do agente.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+          />
+        </HStack>
+      </VStack>
+    </Card>
+  );
 }
 
 export default function DeviceDetailPage() {
@@ -192,7 +293,7 @@ export default function DeviceDetailPage() {
                   setPackageBusy(true);
                   setPackageError(undefined);
                   try {
-                    await downloadAgentPackage(device.id, device.externalId);
+                    await downloadAgentPackage(realDeviceId(device.id), device.externalId);
                   } catch (err) {
                     setPackageError(
                       err instanceof Error ? err.message : 'Não foi possível gerar o pacote.',
@@ -218,6 +319,10 @@ export default function DeviceDetailPage() {
         <Text type="body" color="secondary">
           Não consegui gerar o pacote do agente: {packageError}
         </Text>
+      ) : null}
+
+      {canEdit && device.source === 'windows-agent' ? (
+        <AgentTokenPanel deviceId={realDeviceId(device.id)} />
       ) : null}
 
       <HStack gap={3} vAlign="center">

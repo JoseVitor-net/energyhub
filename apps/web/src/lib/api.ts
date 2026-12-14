@@ -118,6 +118,8 @@ export interface ApiUser {
 
 export const TOKEN_KEY = 'energyhub.accessToken';
 export const USER_KEY = 'energyhub.user';
+export const REFRESH_KEY = 'energyhub.refreshToken';
+export const SESSION_REFRESHED_EVENT = 'energyhub:session-refreshed';
 
 export class ApiRequestError extends Error {
   readonly status: number;
@@ -140,11 +142,50 @@ async function messageFrom(res: Response, fallback: string): Promise<string> {
   return fallback;
 }
 
+let refreshInFlight: Promise<string | null> | null = null;
+
+/** Rotate the refresh token once (shared across concurrent 401s). */
+export function refreshAccessToken(): Promise<string | null> {
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    try {
+      const refreshToken = localStorage.getItem(REFRESH_KEY);
+      if (!refreshToken) return null;
+      const res = await fetchWithTimeout(
+        '/auth/refresh',
+        5000,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({refreshToken}),
+        },
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        user: ApiUser;
+        accessToken: string;
+        refreshToken: string;
+      };
+      localStorage.setItem(TOKEN_KEY, data.accessToken);
+      localStorage.setItem(REFRESH_KEY, data.refreshToken);
+      localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+      window.dispatchEvent(new CustomEvent(SESSION_REFRESHED_EVENT, {detail: data}));
+      return data.accessToken;
+    } catch {
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+  return refreshInFlight;
+}
+
 async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
   token?: string | null,
   ms = 5000,
+  retried = false,
 ): Promise<T> {
   const res = await fetchWithTimeout(path, ms, {
     ...init,
@@ -154,6 +195,10 @@ async function apiFetch<T>(
       ...(init.headers ?? {}),
     },
   });
+  if (res.status === 401 && token && !retried && !path.startsWith('/auth/')) {
+    const fresh = await refreshAccessToken();
+    if (fresh && fresh !== token) return apiFetch<T>(path, init, fresh, ms, true);
+  }
   if (!res.ok) {
     throw new ApiRequestError(
       await messageFrom(res, `Falha na requisição (${res.status}).`),
@@ -164,7 +209,7 @@ async function apiFetch<T>(
 }
 
 export type AuthResult =
-  | {ok: true; user: ApiUser; accessToken: string}
+  | {ok: true; user: ApiUser; accessToken: string; refreshToken?: string}
   | {ok: false; message: string};
 
 export interface AuthStatus {
@@ -186,7 +231,7 @@ export async function apiRegister(
   name?: string,
 ): Promise<AuthResult> {
   try {
-    const data = await apiFetch<{user: ApiUser; accessToken: string}>(
+    const data = await apiFetch<{user: ApiUser; accessToken: string; refreshToken?: string}>(
       '/auth/register',
       {method: 'POST', body: JSON.stringify({email, password, name})},
       null,
@@ -209,7 +254,7 @@ export async function apiLogin(
   password: string,
 ): Promise<AuthResult> {
   try {
-    const data = await apiFetch<{user: ApiUser; accessToken: string}>(
+    const data = await apiFetch<{user: ApiUser; accessToken: string; refreshToken?: string}>(
       '/auth/login',
       {method: 'POST', body: JSON.stringify({email, password})},
       null,
@@ -400,6 +445,152 @@ export async function downloadAgentPackage(deviceId: string, externalId: string)
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+/** Google OIDC: exchange a Google id_token for an EnergyHub session. */
+export async function apiGoogleLogin(idToken: string): Promise<AuthResult> {
+  try {
+    const data = await apiFetch<{user: ApiUser; accessToken: string; refreshToken?: string}>(
+      '/auth/google',
+      {method: 'POST', body: JSON.stringify({idToken})},
+      null,
+      8000,
+    );
+    return {ok: true, ...data};
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof ApiRequestError
+          ? error.message
+          : 'Não consegui falar com o servidor do Google.',
+    };
+  }
+}
+
+export interface SessionRecord {
+  id: string;
+  userAgent: string | null;
+  ip: string | null;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+}
+
+export async function apiListSessions(token: string): Promise<SessionRecord[]> {
+  return apiFetch<SessionRecord[]>('/auth/sessions', {}, token, 8000);
+}
+
+export async function apiRevokeSession(token: string, id: string): Promise<void> {
+  await apiFetch(`/auth/sessions/${encodeURIComponent(id)}`, {method: 'DELETE'}, token, 8000);
+}
+
+export async function apiLogout(token: string): Promise<void> {
+  const refreshToken = localStorage.getItem(REFRESH_KEY) ?? undefined;
+  try {
+    await apiFetch('/auth/logout', {method: 'POST', body: JSON.stringify({refreshToken})}, token, 5000);
+  } catch {
+    // best-effort: local logout proceeds regardless
+  }
+}
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  deviceId: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export async function apiListNotifications(token: string): Promise<AppNotification[]> {
+  return apiFetch<AppNotification[]>('/notifications', {}, token, 8000);
+}
+
+export async function apiMarkNotificationRead(token: string, id: string): Promise<void> {
+  await apiFetch(`/notifications/${encodeURIComponent(id)}/read`, {method: 'PATCH'}, token, 8000);
+}
+
+export interface PasskeyRecord {
+  id: string;
+  name: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export async function apiPasskeyAuthOptions(): Promise<unknown> {
+  return apiFetch('/auth/passkeys/auth/options', {method: 'POST', body: JSON.stringify({})}, null, 8000);
+}
+
+export async function apiPasskeyAuthVerify(response: unknown): Promise<AuthResult> {
+  try {
+    const data = await apiFetch<{user: ApiUser; accessToken: string; refreshToken?: string}>(
+      '/auth/passkeys/auth/verify',
+      {method: 'POST', body: JSON.stringify({response})},
+      null,
+      8000,
+    );
+    return {ok: true, ...data};
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof ApiRequestError ? error.message : 'Passkey não validada.',
+    };
+  }
+}
+
+export async function apiPasskeyRegisterOptions(token: string): Promise<unknown> {
+  return apiFetch('/auth/passkeys/register/options', {method: 'POST', body: JSON.stringify({})}, token, 8000);
+}
+
+export async function apiPasskeyRegisterVerify(
+  token: string,
+  response: unknown,
+  name?: string,
+): Promise<void> {
+  await apiFetch(
+    '/auth/passkeys/register/verify',
+    {method: 'POST', body: JSON.stringify({response, name})},
+    token,
+    8000,
+  );
+}
+
+export async function apiListPasskeys(token: string): Promise<PasskeyRecord[]> {
+  return apiFetch<PasskeyRecord[]>('/auth/passkeys', {}, token, 8000);
+}
+
+export async function apiDeletePasskey(token: string, id: string): Promise<void> {
+  await apiFetch(`/auth/passkeys/${encodeURIComponent(id)}`, {method: 'DELETE'}, token, 8000);
+}
+
+export interface AgentTokenRecord {
+  id: string;
+  label: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export async function apiCreateAgentToken(
+  token: string,
+  deviceId: string,
+  label?: string,
+): Promise<AgentTokenRecord & {token: string}> {
+  return apiFetch(
+    `/devices/${encodeURIComponent(deviceId)}/agent-tokens`,
+    {method: 'POST', body: JSON.stringify({label})},
+    token,
+    8000,
+  );
+}
+
+export async function apiListAgentTokens(token: string, deviceId: string): Promise<AgentTokenRecord[]> {
+  return apiFetch(`/devices/${encodeURIComponent(deviceId)}/agent-tokens`, {}, token, 8000);
+}
+
+export async function apiRevokeAgentToken(token: string, id: string): Promise<void> {
+  await apiFetch(`/agent-tokens/${encodeURIComponent(id)}`, {method: 'DELETE'}, token, 8000);
 }
 
 /** Subscribe to the API simulator/connector feed. Returns unsubscribe. */

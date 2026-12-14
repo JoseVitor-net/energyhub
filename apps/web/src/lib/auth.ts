@@ -1,5 +1,11 @@
 import {useSyncExternalStore} from 'react';
-import {TOKEN_KEY, USER_KEY, type ApiUser} from './api';
+import {
+  REFRESH_KEY,
+  SESSION_REFRESHED_EVENT,
+  TOKEN_KEY,
+  USER_KEY,
+  type ApiUser,
+} from './api';
 
 export type Role = 'admin' | 'editor' | 'viewer';
 
@@ -49,7 +55,7 @@ function emit() {
   listeners.forEach(l => l());
 }
 
-export function saveSession(user: ApiUser, token: string) {
+export function saveSession(user: ApiUser, token: string, refreshToken?: string) {
   session = {
     id: user.id,
     name: user.name || user.email,
@@ -64,7 +70,18 @@ export function saveSession(user: ApiUser, token: string) {
     role: user.role,
   }));
   localStorage.setItem(TOKEN_KEY, token);
+  if (refreshToken) localStorage.setItem(REFRESH_KEY, refreshToken);
   emit();
+}
+
+// Silent refresh (api.ts) updates storage and broadcasts the new pair.
+if (typeof window !== 'undefined') {
+  window.addEventListener(SESSION_REFRESHED_EVENT, (event: Event) => {
+    const detail = (event as CustomEvent<{user: ApiUser; accessToken: string; refreshToken?: string}>).detail;
+    if (detail?.user && detail.accessToken) {
+      saveSession(detail.user, detail.accessToken, detail.refreshToken);
+    }
+  });
 }
 
 export function updateSessionUser(user: ApiUser) {
@@ -76,6 +93,7 @@ export function logout() {
   session = null;
   localStorage.removeItem(USER_KEY);
   localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(REFRESH_KEY);
   emit();
 }
 

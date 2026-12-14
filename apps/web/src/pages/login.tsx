@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {Navigate, useNavigate} from 'react-router-dom';
 import {VStack, HStack} from '@astryxdesign/core/Layout';
 import {Grid} from '@astryxdesign/core/Grid';
@@ -19,7 +19,25 @@ import {
   ShieldCheckIcon,
   UserIcon,
 } from '@heroicons/react/24/outline';
-import {apiAuthStatus, apiLogin, apiRegister} from '../lib/api';
+import {
+  apiAuthStatus,
+  apiGoogleLogin,
+  apiLogin,
+  apiPasskeyAuthOptions,
+  apiPasskeyAuthVerify,
+  apiRegister,
+} from '../lib/api';
+
+const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim();
+
+function b64urlToBuffer(input: string): ArrayBuffer {
+  const pad = '='.repeat((4 - (input.length % 4)) % 4);
+  const base64 = (input + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const buf = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
+  return buf.buffer;
+}
 import {saveSession, useSession} from '../lib/auth';
 import {BrandMark} from '../components/brand';
 
@@ -49,6 +67,91 @@ export default function LoginPage() {
   useEffect(() => {
     void checkServer();
   }, []);
+
+  // Google Identity Services (only when VITE_GOOGLE_CLIENT_ID is configured).
+  const googleSlotRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || mode !== 'login' || !googleSlotRef.current) return;
+    const w = window as unknown as {google?: {accounts: {id: {
+      initialize: (cfg: unknown) => void;
+      renderButton: (el: HTMLElement, opts: unknown) => void;
+    }}}};
+    const render = () => {
+      if (!w.google || !googleSlotRef.current || googleSlotRef.current.childElementCount > 0) return;
+      w.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: async (resp: {credential: string}) => {
+          setError(undefined);
+          setBusy(true);
+          try {
+            const result = await apiGoogleLogin(resp.credential);
+            if (!result.ok) {
+              setError(result.message);
+              return;
+            }
+            saveSession(result.user, result.accessToken, result.refreshToken);
+            navigate('/', {replace: true});
+          } finally {
+            setBusy(false);
+          }
+        },
+      });
+      w.google.accounts.id.renderButton(googleSlotRef.current, {theme: 'outline', size: 'large', width: 320});
+    };
+    const existing = document.querySelector<HTMLScriptElement>('script[src*="accounts.google.com/gsi/client"]');
+    if (existing) {
+      render();
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.onload = render;
+    document.head.appendChild(script);
+  }, [mode, navigate]);
+
+  const loginWithPasskey = async () => {
+    setError(undefined);
+    if (!window.PublicKeyCredential) {
+      setError('Este navegador/dispositivo não oferece passkeys (WebAuthn).');
+      return;
+    }
+    setBusy(true);
+    try {
+      const options = (await apiPasskeyAuthOptions()) as {
+        challenge: string;
+        rpId: string;
+        timeout?: number;
+        userVerification?: string;
+        allowCredentials?: Array<{id: string; transports?: string[]}>;
+      };
+      const credential = (await navigator.credentials.get({
+        publicKey: {
+          challenge: b64urlToBuffer(options.challenge),
+          rpId: options.rpId,
+          timeout: options.timeout,
+          userVerification: options.userVerification as UserVerificationRequirement | undefined,
+          allowCredentials: (options.allowCredentials ?? []).map(c => ({
+            type: 'public-key' as const,
+            id: b64urlToBuffer(c.id),
+            transports: c.transports as AuthenticatorTransport[] | undefined,
+          })),
+        },
+      })) as PublicKeyCredential | null;
+      if (!credential) throw new Error('cancelado');
+      const result = await apiPasskeyAuthVerify(credential.toJSON());
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      saveSession(result.user, result.accessToken, result.refreshToken);
+      navigate('/', {replace: true});
+    } catch {
+      setError('A passkey não foi concluída ou validada. Tente o login com senha.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (session) return <Navigate to="/" replace />;
 
@@ -80,7 +183,7 @@ export default function LoginPage() {
         setError(result.message);
         return;
       }
-      saveSession(result.user, result.accessToken);
+      saveSession(result.user, result.accessToken, result.refreshToken);
       navigate('/', {replace: true});
     } finally {
       setBusy(false);
@@ -295,6 +398,23 @@ export default function LoginPage() {
                   />
                 </VStack>
               </form>
+            ) : null}
+
+            {mode === 'login' ? (
+              <VStack gap={3}>
+                {GOOGLE_CLIENT_ID ? <div ref={googleSlotRef} /> : null}
+                <Button
+                  label="Entrar com passkey (biometria do dispositivo)"
+                  variant="secondary"
+                  width="100%"
+                  isLoading={busy}
+                  onClick={() => void loginWithPasskey()}
+                />
+                <Text type="supporting" color="secondary">
+                  A passkey usa o autenticador do sistema (impressão digital, rosto
+                  ou chave de segurança) — a biometria nunca sai do dispositivo.
+                </Text>
+              </VStack>
             ) : null}
 
             <VStack gap={2} className="eh-auth-note">
