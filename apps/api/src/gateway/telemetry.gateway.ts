@@ -16,6 +16,10 @@ export interface TelemetryEventPayload {
   cumulativeKwh?: number | null;
   source?: string;
   externalId?: string | null;
+  clientSampleId?: string | null;
+  estimated?: boolean;
+  batteryPct?: number | null;
+  powerState?: string | null;
 }
 
 /**

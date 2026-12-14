@@ -33,6 +33,20 @@ export class TelemetryService {
     const timestamp = new Date(dto.timestamp);
     const source = dto.source ?? DeviceSource.REST;
 
+    // Offline-queue idempotency: same clientSampleId => same measurement,
+    // even if a retry regenerated the timestamp.
+    if (dto.clientSampleId) {
+      const byClientId = await this.prisma.telemetrySample.findUnique({
+        where: { clientSampleId: dto.clientSampleId },
+      });
+      if (byClientId) {
+        return {
+          sample: { ...byClientId, source: toContractSource(String(byClientId.source)) },
+          duplicated: true,
+        };
+      }
+    }
+
     const existing = await this.prisma.telemetrySample.findUnique({
       where: {
         deviceId_timestamp_source: { deviceId: device.id, timestamp, source },
@@ -55,6 +69,10 @@ export class TelemetryService {
         cumulativeKwh: dto.cumulativeKwh ?? null,
         source,
         externalId: dto.externalId ?? device.externalId,
+        clientSampleId: dto.clientSampleId ?? null,
+        estimated: dto.estimated ?? false,
+        batteryPct: dto.batteryPct ?? null,
+        powerState: dto.powerState ?? null,
       },
     });
 
@@ -77,6 +95,10 @@ export class TelemetryService {
       cumulativeKwh: sample.cumulativeKwh,
       source: toContractSource(String(sample.source)),
       externalId: sample.externalId,
+      clientSampleId: sample.clientSampleId,
+      estimated: sample.estimated,
+      batteryPct: sample.batteryPct,
+      powerState: sample.powerState,
     });
 
     return {

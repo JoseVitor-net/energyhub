@@ -21,10 +21,12 @@ import platform
 import queue
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
+import uuid
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -52,7 +54,8 @@ def config_dir() -> Path:
 CONFIG_DIR = config_dir()
 CONFIG_PATH = Path(os.environ.get("ENERGYHUB_AGENT_CONFIG", str(CONFIG_DIR / "agent.json")))
 LOG_PATH = CONFIG_DIR / "agent-win.log"
-SPOOL_PATH = CONFIG_DIR / "agent-spool.jsonl"
+SPOOL_PATH = CONFIG_DIR / "agent-spool.jsonl"  # legacy (pre-SQLite), migrated on start
+QUEUE_PATH = CONFIG_DIR / "agent-queue.db"
 LOCK_PATH = CONFIG_DIR / "agent.pid"
 
 DEFAULTS = {
@@ -128,6 +131,126 @@ def file_log(message):
         pass
 
 
+# ------------------------------------------------- offline queue (SQLite)
+# Every sample is persisted locally FIRST (WAL + synchronous=NORMAL), then a
+# flusher sends due rows in chronological order. Survives crashes/reboots;
+# retries back off exponentially; the API dedupes by clientSampleId.
+
+MAX_ATTEMPTS = 100
+BASE_BACKOFF_MS = 5_000
+MAX_BACKOFF_MS = 300_000
+
+
+class _QueueConnection(sqlite3.Connection):
+    """sqlite3's __exit__ only commits; we also need to close (WAL files)."""
+
+    def __exit__(self, *args):
+        try:
+            return super().__exit__(*args)
+        finally:
+            self.close()
+
+
+def _queue_conn():
+    conn = sqlite3.connect(str(QUEUE_PATH), timeout=15, factory=_QueueConnection)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS pending_samples ("
+        " rowid INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " sample_id TEXT UNIQUE NOT NULL,"
+        " created_ms INTEGER NOT NULL,"
+        " payload TEXT NOT NULL,"
+        " attempts INTEGER NOT NULL DEFAULT 0,"
+        " next_attempt_ms INTEGER NOT NULL DEFAULT 0)"
+    )
+    return conn
+
+
+def queue_sample(sample):
+    """Persist a sample for delivery. Returns its clientSampleId."""
+    sample_id = sample.get("clientSampleId") or uuid.uuid4().hex
+    sample = dict(sample, clientSampleId=sample_id)
+    now_ms = int(time.time() * 1000)
+    with _queue_conn() as conn:
+        conn.execute(
+            "INSERT OR IGNORE INTO pending_samples (sample_id, created_ms, payload) VALUES (?, ?, ?)",
+            (sample_id, now_ms, json.dumps(sample)),
+        )
+    return sample_id
+
+
+def queue_due(limit=120):
+    """Oldest due rows, chronological (created_ms, then insertion order)."""
+    now_ms = int(time.time() * 1000)
+    with _queue_conn() as conn:
+        conn.row_factory = sqlite3.Row
+        return conn.execute(
+            "SELECT sample_id, payload, attempts FROM pending_samples "
+            "WHERE next_attempt_ms <= ? ORDER BY created_ms, rowid LIMIT ?",
+            (now_ms, limit),
+        ).fetchall()
+
+
+def queue_ack(sample_id):
+    with _queue_conn() as conn:
+        conn.execute("DELETE FROM pending_samples WHERE sample_id = ?", (sample_id,))
+
+
+def queue_fail(sample_id, attempts):
+    """Exponential backoff; returns False when the row should be dropped."""
+    attempts = int(attempts or 0) + 1
+    if attempts >= MAX_ATTEMPTS:
+        queue_ack(sample_id)
+        return False
+    backoff = min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * (2 ** min(attempts, 10)))
+    with _queue_conn() as conn:
+        conn.execute(
+            "UPDATE pending_samples SET attempts = ?, next_attempt_ms = ? WHERE sample_id = ?",
+            (attempts, int(time.time() * 1000) + backoff, sample_id),
+        )
+    return True
+
+
+def queue_pending_count():
+    try:
+        with _queue_conn() as conn:
+            return conn.execute("SELECT COUNT(*) FROM pending_samples").fetchone()[0]
+    except Exception:
+        return 0
+
+
+def migrate_legacy_spool():
+    """One-time import of the old JSONL spool into SQLite (then archive it)."""
+    if not SPOOL_PATH.exists():
+        return
+    imported = 0
+    try:
+        lines = SPOOL_PATH.read_text(encoding="utf-8").splitlines()
+        conn = _queue_conn()
+        now_ms = int(time.time() * 1000)
+        for line in lines:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                sample = json.loads(line)
+            except Exception:
+                continue
+            sample_id = sample.get("clientSampleId") or uuid.uuid4().hex
+            sample["clientSampleId"] = sample_id
+            conn.execute(
+                "INSERT OR IGNORE INTO pending_samples (sample_id, created_ms, payload) VALUES (?, ?, ?)",
+                (sample_id, now_ms + imported, json.dumps(sample)),
+            )
+            imported += 1
+        conn.commit()
+        conn.close()
+        SPOOL_PATH.rename(SPOOL_PATH.with_suffix(".jsonl.migrated"))
+    except Exception:
+        pass
+
+
 # ------------------------------------------------------------------ metrics
 
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW — never flash a console on the desktop.
@@ -182,8 +305,10 @@ def battery():
     ps = (
         "$s=Get-CimInstance -Namespace root\\wmi -ClassName BatteryStatus;"
         "$c=Get-CimInstance -Namespace root\\wmi -ClassName BatteryFullChargedCapacity;"
-        "[PSCustomObject]@{PowerOnline=$s.PowerOnline;Discharging=$s.Discharging;"
-        "RemainingCapacity=$s.RemainingCapacity;FullChargedCapacity=$c.FullChargedCapacity} "
+        "$b=Get-CimInstance -ClassName Win32_Battery | Select-Object -First 1;"
+        "[PSCustomObject]@{PowerOnline=$s.PowerOnline;Charging=$s.Charging;Discharging=$s.Discharging;"
+        "Voltage=$s.Voltage;RemainingCapacity=$s.RemainingCapacity;FullChargedCapacity=$c.FullChargedCapacity;"
+        "EstimatedChargeRemaining=$b.EstimatedChargeRemaining} "
         "| ConvertTo-Json -Compress"
     )
     r = _run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], timeout=15)
@@ -192,9 +317,18 @@ def battery():
         row = row[0]
     if row.get("RemainingCapacity") is None:
         return None
+    # BatteryStatus.Voltage is millivolts on drivers that expose it (often 0/absent).
+    voltage_mv = row.get("Voltage")
+    voltage_v = None
+    if isinstance(voltage_mv, (int, float)) and 3000 <= voltage_mv <= 30000:
+        voltage_v = voltage_mv / 1000
+    pct = row.get("EstimatedChargeRemaining")
     return {
         "powerOnline": bool(row.get("PowerOnline")),
+        "charging": bool(row.get("Charging")),
         "discharging": bool(row.get("Discharging")),
+        "voltageV": voltage_v,
+        "pct": int(pct) if isinstance(pct, (int, float)) else None,
         "remainingMwh": float(row["RemainingCapacity"]),
         "fullMwh": float(row["FullChargedCapacity"]) if row.get("FullChargedCapacity") else None,
     }
@@ -524,9 +658,12 @@ class Runner:
         self.cfg = cfg
         self.log = log
         self.api = Api(cfg, log)
+        migrate_legacy_spool()
         self.state = {
             "lhmAvailable": None, "batteryHistory": [], "onBattery": False,
             "lastBatteryLogAt": 0, "displayWatts": None, "powerLabel": "",
+            "powerState": None, "powerEvents": [],
+            "pendingCount": queue_pending_count(), "syncState": "conectado",
         }
         self.stop_event = threading.Event()
         self.thread = None
@@ -541,29 +678,26 @@ class Runner:
     def stop(self):
         self.stop_event.set()
 
-    def _spool_append(self, sample):
-        try:
-            with open(SPOOL_PATH, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(sample) + "\n")
-        except Exception:
-            pass
-
-    def _spool_flush(self, max_send=60):
-        if not SPOOL_PATH.exists():
-            return 0
-        lines = [ln for ln in SPOOL_PATH.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    def _flush_queue(self, max_send=120):
+        """Send due samples oldest-first; head-of-line failure backs off."""
         sent = 0
-        remaining = list(lines)
-        while remaining and sent < max_send:
+        failed = False
+        for row in queue_due(max_send):
             try:
-                if self.api.send(json.loads(remaining[0])):
-                    remaining.pop(0)
-                    sent += 1
-                else:
-                    break
+                ok = self.api.send(json.loads(row["payload"]))
             except Exception:
+                ok = False
+            if ok:
+                queue_ack(row["sample_id"])
+                sent += 1
+            else:
+                failed = True
+                if not queue_fail(row["sample_id"], row["attempts"]):
+                    self.log(f"amostra {row['sample_id']} descartada apos {MAX_ATTEMPTS} tentativas")
                 break
-        SPOOL_PATH.write_text("".join(ln + "\n" for ln in remaining), encoding="utf-8")
+        pending = queue_pending_count()
+        self.state["pendingCount"] = pending
+        self.state["syncState"] = "desconectado" if failed else ("conectado" if pending == 0 else "sincronizando")
         return sent
 
     def tick(self):
@@ -581,15 +715,38 @@ class Runner:
             battery_info = battery()
         except Exception:
             battery_info = None
+        battery_pct = None
+        power_state = None
         if battery_info and battery_info.get("remainingMwh") is not None:
             now_ms = int(time.time() * 1000)
             hist = self.state["batteryHistory"]
             hist.append({"t": now_ms, **battery_info})
             self.state["batteryHistory"] = [h for h in hist if now_ms - h["t"] <= 300_000]
+            if battery_info.get("fullMwh"):
+                battery_pct = round(battery_info["remainingMwh"] / battery_info["fullMwh"] * 100)
+            elif battery_info.get("pct") is not None:
+                battery_pct = battery_info["pct"]
+            # Three honest states: on battery / AC charging / AC not charging
+            # (full or charge-optimized). Voltage is only used when the driver
+            # actually exposes it (battery_info["voltageV"]).
+            if not battery_info["powerOnline"]:
+                power_state = "battery_discharging"
+            elif battery_info.get("charging"):
+                power_state = "ac_charging"
+            else:
+                power_state = "ac_not_charging"
+            prev_state = self.state.get("powerState")
+            if prev_state is not None and power_state != prev_state:
+                event = f"evento de energia: {prev_state} -> {power_state} (bat={battery_pct}%)"
+                self.state["powerEvents"] = (self.state.get("powerEvents") or [])[-19:] + [event]
+                self.log(event)
+            self.state["powerState"] = power_state
+            self.state["batteryPct"] = battery_pct
             if not battery_info["powerOnline"]:
                 self.state["onBattery"] = True
                 self.state["displayWatts"] = None
-                self.state["powerLabel"] = "na bateria — telemetria pausada"
+                pct_label = f" ({battery_pct}%)" if battery_pct is not None else ""
+                self.state["powerLabel"] = f"na bateria{pct_label} — telemetria pausada"
                 if now_ms - self.state["lastBatteryLogAt"] > 120_000:
                     self.log("Notebook na bateria — sem consumo da rede; nada a enviar.")
                     self.state["lastBatteryLogAt"] = now_ms
@@ -623,22 +780,36 @@ class Runner:
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "watts": watts,
             "source": "windows-agent",
+            # Agent-computed total (TDP/LHM + base + monitors): honest flag so
+            # the panel never presents it as a physical wall measurement.
+            "estimated": True,
+            "clientSampleId": uuid.uuid4().hex,
         }
-        bat_pct = ""
-        if battery_info and battery_info.get("fullMwh"):
-            bat_pct = f" bat={round(battery_info['remainingMwh'] / battery_info['fullMwh'] * 100)}%"
+        if battery_pct is not None:
+            sample["batteryPct"] = battery_pct
+        if power_state is not None:
+            sample["powerState"] = power_state
+        if battery_info and battery_info.get("voltageV"):
+            sample["voltageV"] = round(float(battery_info["voltageV"]), 2)
+        bat_pct = f" bat={battery_pct}%" if battery_pct is not None else ""
         gpu_info = ""
         if gpu:
             gpu_info = f" gpu={gpu['powerW']}W" if gpu.get("powerW") is not None else f" gpu={gpu.get('utilPct')}%"
         mon_info = f" mon={self.state['detectedMonitors']}" if self.state.get("detectedMonitors") else ""
         self.state["displayWatts"] = watts
-        self.state["powerLabel"] = f"na tomada · {source}"
-        if self.api.send(sample):
-            flushed = self._spool_flush()
-            self.log(f"ok {watts}W [{source}] cpu={round(cpu_pct)}%{bat_pct}{gpu_info}{mon_info}" + (f" (spool: {flushed})" if flushed else ""))
+        pct_label = f" · bat {battery_pct}%" if battery_pct is not None else ""
+        self.state["powerLabel"] = f"na tomada · {source}{pct_label}"
+        # Persist first, send second: collection never depends on the cloud.
+        queue_sample(sample)
+        flushed = self._flush_queue()
+        pending = queue_pending_count()
+        queue_info = f" (fila: {pending} pendente(s), enviadas {flushed})" if pending or flushed > 1 else ""
+        if pending == 0:
+            self.log(f"ok {watts}W [{source}] cpu={round(cpu_pct)}%{bat_pct}{gpu_info}{mon_info}")
+        elif self.state.get("syncState") == "desconectado":
+            self.log(f"API indisponível — {watts}W [{source}] na fila ({pending} pendente(s))")
         else:
-            self._spool_append(sample)
-            self.log(f"API indisponível — amostra {watts}W [{source}] no spool")
+            self.log(f"ok {watts}W [{source}] cpu={round(cpu_pct)}%{bat_pct}{gpu_info}{mon_info}{queue_info}")
 
     def _loop(self):
         # Startup retry: at boot the API/Docker may not be up yet — keep
@@ -861,6 +1032,9 @@ class AgentApp:
                 self.var_watts.set(f"{self.runner.state['displayWatts']} W")
             if self.runner.state.get("powerLabel"):
                 self.var_src.set(self.runner.state["powerLabel"])
+            sync = self.runner.state.get("syncState") or "—"
+            pending = self.runner.state.get("pendingCount") or 0
+            self.var_sync.set(f"Sincronização: {sync} · {pending} pendente(s)")
         try:
             while True:
                 msg = self.log_queue.get_nowait()
@@ -1019,6 +1193,11 @@ class AgentApp:
             root, textvariable=self.var_last, text_color=SUB, font=self.f_sub,
             fg_color="transparent", anchor="w",
         ).pack(fill="x", padx=24, pady=(4, 0))
+        self.var_sync = self.ctk.StringVar(value="Sincronização: —")
+        ctk.CTkLabel(
+            root, textvariable=self.var_sync, text_color=SUB, font=self.f_sub,
+            fg_color="transparent", anchor="w",
+        ).pack(fill="x", padx=24, pady=(2, 0))
 
         self._build_settings_modal()
 

@@ -53,6 +53,32 @@ describe('TelemetryService.ingest', () => {
     });
   });
 
+  it('dedupes offline-queue retries by clientSampleId', async () => {
+    const { service, prisma } = makeService({ id: 'sample-1', watts: 450, source: 'manual' });
+    const result = await service.ingest({ ...dto, clientSampleId: 'agent-uuid-1' });
+    expect(result.duplicated).toBe(true);
+    expect(prisma.telemetrySample.create).not.toHaveBeenCalled();
+  });
+
+  it('persists sync metadata (estimated/battery/powerState/clientSampleId)', async () => {
+    const { service, prisma } = makeService(null);
+    await service.ingest({
+      ...dto,
+      clientSampleId: 'agent-uuid-2',
+      estimated: true,
+      batteryPct: 82,
+      powerState: 'ac_charging',
+    });
+    expect(prisma.telemetrySample.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        clientSampleId: 'agent-uuid-2',
+        estimated: true,
+        batteryPct: 82,
+        powerState: 'ac_charging',
+      }),
+    });
+  });
+
   it('is idempotent: a duplicate (device, timestamp, source) returns the existing sample', async () => {
     const existing = { id: 'sample-1', watts: 450 };
     const { service, prisma, gateway } = makeService(existing);

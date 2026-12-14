@@ -79,7 +79,14 @@ model TelemetrySample {
   cumulativeKwh Float?
   source        DeviceSource @default(REST)
   externalId    String?
-  createdAt     DateTime     @default(now())
+  // Sync/quality metadata from the sender agent (offline queue, Fase 1-3):
+  // client-generated id for idempotent retries, whether watts is a physical
+  // measurement or an agent estimate, and notebook battery context.
+  clientSampleId String?  @unique
+  estimated      Boolean  @default(false)
+  batteryPct     Int?
+  powerState     String?
+  createdAt      DateTime @default(now())
 
   // Idempotency: the same device cannot record two samples at the same
   // timestamp from the same source — retries are safe no-ops.
