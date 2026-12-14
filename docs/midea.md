@@ -5,6 +5,8 @@ Conector Python (`apps/midea-connector`, biblioteca [msmart-ng](https://github.c
 - `energyhub/<EXTERNAL_ID>/telemetry` — `{"watts":..., "cumulativeKwh":...}` (vai pro painel)
 - `energyhub/<EXTERNAL_ID>/state` — JSON retido com liga/desliga, modo, temperaturas, setpoint, ventilador, frequência do compressor (pronto pra um card de AC no painel em fase futura)
 
+**Formato da potência instantânea (BCD × BINARY):** a biblioteca msmart decodifica o campo de potência nos dois formatos, e cada modelo/firmware usa um — no Ai Volution de referência, o app mostra ~960 W enquanto a decodificação BCD entrega ~250 W (9600 em binário = bytes `00 25 80`, que o BCD lê como 258). O conector portanto decide sozinho: compara as médias dos dois formatos com a inclinação do contador total de energia (ground truth) em segmentos limpos e fixa o formato certo, logando `formato da potencia instantanea: BINARY (acumulado ~815W vs BCD ~248W / BIN ~781W)`. Sem leitura real nos dois formatos, cai na estimativa documentada (`estimate_watts`).
+
 ## Aparelho de referência (descoberto na LAN em 13/12/2026)
 
 - **Midea Ai Volution Inverter 12.000 BTU 220V** (42EFVCB/38TAVCB), Wi‑Fi integrado, app SmartHome

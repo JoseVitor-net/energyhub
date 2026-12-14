@@ -169,6 +169,19 @@ def summarize(device):
                 return value() if callable(value) else value
         return None
 
+    def fmt_value(getter_name, fmt_name):
+        """Energy/power values exist in BCD and BINARY decodings; some models
+        encode the instant power in binary while the totals stay BCD."""
+        fmt_cls = getattr(type(device), "EnergyDataFormat", None)
+        fn = getattr(device, getter_name, None)
+        if fmt_cls is None or not callable(fn):
+            return None
+        try:
+            value = fn(getattr(fmt_cls, fmt_name))
+        except Exception:
+            return None
+        return value if isinstance(value, (int, float)) else None
+
     return {
         "power": g("power_state", "power"),
         "mode": str(g("operational_mode", "mode")),
@@ -180,9 +193,57 @@ def summarize(device):
         "target_humidity": g("target_humidity"),
         "indoor_humidity": g("indoor_humidity"),
         "error_code": g("error_code"),
-        "real_time_power_usage": g("real_time_power_usage"),
-        "total_energy_usage": g("total_energy_usage"),
+        "real_time_power_usage": fmt_value("get_real_time_power_usage", "BCD"),
+        "real_time_power_usage_binary": fmt_value("get_real_time_power_usage", "BINARY"),
+        "total_energy_usage": fmt_value("get_total_energy_usage", "BCD"),
+        "total_energy_usage_binary": fmt_value("get_total_energy_usage", "BINARY"),
     }
+
+
+def decide_power_format(history, current):
+    """Pick BCD vs BINARY for instant power using the energy-total slope.
+
+    Entries are (epoch, bcd_w, binary_w, total_bcd_kwh). The slope of the
+    total counter over >=5 min is ground truth for average watts; whichever
+    decoding's average sits closer to it wins. Sticky: only switch on clear
+    evidence. Returns (choice, evidence_str_or_None)."""
+    entries = [e for e in history if e[3] is not None]
+    if len(entries) < 2:
+        return current, None
+    # A corrupt frame can make the total jump backwards once; split at drops
+    # and use the longest clean (monotonic) segment for the slope.
+    segments, segment = [], [entries[0]]
+    for e in entries[1:]:
+        if e[3] < segment[-1][3] - 1e-9:
+            segments.append(segment)
+            segment = [e]
+        else:
+            segment.append(e)
+    segments.append(segment)
+    segment = max(segments, key=lambda s: s[-1][0] - s[0][0])
+    first, last = segment[0], segment[-1]
+    span = last[0] - first[0]
+    delta = last[3] - first[3]
+    if span < 300 or delta <= 0.002:
+        return current, None
+    implied = delta / (span / 3600) * 1000
+    if implied < 30:  # standby: both decodings are noise-level
+        return current, None
+
+    def avg(idx):
+        vals = [e[idx] for e in segment if e[idx] is not None]
+        return sum(vals) / len(vals) if vals else None
+
+    avg_bcd, avg_bin = avg(1), avg(2)
+    if avg_bcd is None or avg_bin is None:
+        return current, None
+    err_bcd = abs(avg_bcd - implied) / implied
+    err_bin = abs(avg_bin - implied) / implied
+    chosen = "BINARY" if err_bin < err_bcd else "BCD"
+    if chosen != current and min(err_bcd, err_bin) > 0.35:
+        return current, None
+    evidence = f"acumulado ~{implied:.0f}W vs BCD ~{avg_bcd:.0f}W / BIN ~{avg_bin:.0f}W"
+    return chosen, evidence
 
 
 def estimate_watts(state):
@@ -416,6 +477,11 @@ async def run_poll_loop():
         except Exception as exc:  # capabilities are best-effort
             log(f"capabilities indisponiveis: {exc}")
 
+    # Instant power may arrive BCD- or BINARY-encoded depending on the model;
+    # decide from the total-energy slope (see decide_power_format).
+    power_format = "BCD"
+    power_history = []
+
     while True:
         tick += 1
         if nonlocal_device[0] is not None and device is None:
@@ -439,29 +505,38 @@ async def run_poll_loop():
             await device.refresh()
             state = summarize(device)
 
-            watts = state.get("real_time_power_usage")
-            source = "real"
-            if not isinstance(watts, (int, float)) or watts is None:
-                try:
-                    watts = await device.get_real_time_power_usage()
-                    source = "real" if watts is not None else "estimado"
-                except Exception:
-                    watts = None
-                    source = "estimado"
+            bcd_w = state.get("real_time_power_usage")
+            bin_w = state.get("real_time_power_usage_binary")
+            total_bcd = state.get("total_energy_usage")
+            total_bcd = total_bcd if isinstance(total_bcd, (int, float)) else None
+            if bcd_w is not None or bin_w is not None:
+                power_history.append((time.time(), bcd_w, bin_w, total_bcd))
+                power_history = [e for e in power_history if time.time() - e[0] <= 1200]
+                new_format, evidence = decide_power_format(power_history, power_format)
+                if new_format != power_format:
+                    power_format = new_format
+                    log(f"formato da potencia instantanea: {power_format} ({evidence})")
+            watts = bin_w if power_format == "BINARY" else bcd_w
+            fmt_used = power_format
             if watts is None:
+                watts = bcd_w if power_format == "BINARY" else bin_w
+            # Plausibility guard: a residential split never draws >3.5 kW.
+            if isinstance(watts, (int, float)) and watts > 3500:
+                other = bcd_w if power_format == "BINARY" else bin_w
+                if isinstance(other, (int, float)) and other <= 3500:
+                    watts = other
+                    fmt_used = "BINARY" if power_format == "BCD" else "BCD"
+            if isinstance(watts, (int, float)):
+                source = f"real/{fmt_used.lower()}"
+            else:
                 watts = estimate_watts(state)
                 source = "estimado"
 
             payload = {"watts": round(float(watts), 1), "timestamp": time.strftime("%Y-%m-%dT%H:%M:%Sz", time.gmtime())}
-            if tick % energy_every == 0:
-                try:
-                    total = await device.get_total_energy_usage()
-                    if isinstance(total, (int, float)):
-                        payload["cumulativeKwh"] = total
-                except Exception:
-                    pass
-            elif isinstance(state.get("total_energy_usage"), (int, float)):
-                payload["cumulativeKwh"] = state["total_energy_usage"]
+            # Total counter (BCD) rides along whenever the device reported it;
+            # the format decision above uses its slope as ground truth.
+            if total_bcd is not None:
+                payload["cumulativeKwh"] = total_bcd
 
             client.publish(f"energyhub/{external_id}/telemetry", json.dumps(payload))
             client.publish(
@@ -469,7 +544,7 @@ async def run_poll_loop():
                 json.dumps(state, default=str),
                 retain=True,
             )
-            log(f"ok {payload['watts']}W [{source}] power={state.get('power')} modo={state.get('mode')} indoor={state.get('indoor_temperature')}C alvo={state.get('target_temperature')}C freq={state.get('compressor_frequency')}")
+            log(f"ok {payload['watts']}W [{source}] (BCD={bcd_w} BIN={bin_w}) power={state.get('power')} modo={state.get('mode')} indoor={state.get('indoor_temperature')}C alvo={state.get('target_temperature')}C freq={state.get('compressor_frequency')}")
         except Exception as exc:
             log(f"poll falhou ({exc}) — voltando a aguardar/reconectar")
             device = None
