@@ -11,6 +11,9 @@ import { SettingsModule } from './settings/settings.module.js';
 import { SimulatorModule } from './simulator/simulator.module.js';
 import { MqttModule } from './mqtt/mqtt.module.js';
 import { UsersModule } from './users/users.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
+import { APP_GUARD } from '@nestjs/core';
+import { RateLimitGuard } from './auth/rate-limit.guard.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -34,7 +37,9 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     SettingsModule,
     SimulatorModule,
     MqttModule,
+    NotificationsModule,
   ],
   controllers: [AppController],
+  providers: [{ provide: APP_GUARD, useClass: RateLimitGuard }],
 })
 export class AppModule {}

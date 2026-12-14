@@ -63,6 +63,9 @@ DEFAULTS = {
     "email": "",
     "password": "",
     "accessToken": "",
+    # Per-installation agent token (eh_agent_..., scoped to this device).
+    # When set, the personal password login is NOT used.
+    "agentToken": "",
     "userName": "Agente Windows",
     "deviceName": platform.node() or "Meu PC",
     "externalId": "",
@@ -82,7 +85,7 @@ def default_external_id():
     return f"PC-{host}"
 
 
-SEED_KEYS = ("apiUrl", "deviceId", "externalId", "deviceName", "deviceType")
+SEED_KEYS = ("apiUrl", "deviceId", "externalId", "deviceName", "deviceType", "agentToken")
 
 
 def _seed_path() -> Path:
@@ -557,8 +560,9 @@ class Api:
         req = urllib.request.Request(url, data=data, method=method)
         if body is not None:
             req.add_header("Content-Type", "application/json")
-        if self.cfg.get("accessToken"):
-            req.add_header("Authorization", f"Bearer {self.cfg['accessToken']}")
+        token = self.cfg.get("agentToken") or self.cfg.get("accessToken")
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
         try:
             with urllib.request.urlopen(req, timeout=15) as resp:
                 text = resp.read().decode()
@@ -580,6 +584,10 @@ class Api:
         return data
 
     def login_or_register(self):
+        if self.cfg.get("agentToken"):
+            # Per-installation agent identity: no personal password involved.
+            # Validity is proven by the first authenticated call (ensure_device).
+            return
         saved_token = self.cfg.get("accessToken", "")
         self.cfg["accessToken"] = ""
         login_status, login_data = 0, None
@@ -644,10 +652,12 @@ class Api:
 
     def send(self, sample):
         status, _ = self.call("POST", "/telemetry", sample)
-        if status == 401:
+        if status == 401 and not self.cfg.get("agentToken"):
             self.cfg["accessToken"] = ""
             self.login()
             status, _ = self.call("POST", "/telemetry", sample)
+        # With an agent token, 401 means revoked/invalid: return False so the
+        # offline queue backs off instead of hammering with a personal login.
         return status in (200, 201)
 
 
@@ -816,7 +826,7 @@ class Runner:
         # trying instead of dying (a service must survive a slow backend).
         while not self.stop_event.is_set():
             try:
-                if not self.cfg.get("accessToken"):
+                if not self.cfg.get("accessToken") and not self.cfg.get("agentToken"):
                     self.api.login_or_register()
                 self.api.ensure_device()
                 break
@@ -1253,6 +1263,7 @@ class AgentApp:
         self.var_mon_w = self._entry(right, "W por monitor", self.cfg["monitorWattsEach"])
         self.var_interval = self.ctk.StringVar(value=str(self.cfg["intervalSec"]))
         self.var_api_manual = self._entry(inner, "Endereço do servidor (vazio = detectado na rede)", "")
+        self.var_agent_token = self._entry(inner, "Token do agente (opcional, eh_agent_...)", self.cfg.get("agentToken", ""))
 
         self.var_auto = self.ctk.BooleanVar(value=True)
         ctk.CTkSwitch(
@@ -1356,6 +1367,7 @@ class AgentApp:
             "monitorCount": int(float(self.var_mon_n.get().replace(",", ".") or 1)),
             "monitorWattsEach": float(self.var_mon_w.get().replace(",", ".") or DEFAULTS["monitorWattsEach"]),
             "intervalSec": max(2, int(float(self.var_interval.get().replace(",", ".") or 5))),
+            "agentToken": self.var_agent_token.get().strip(),
         })
         if not cfg["externalId"]:
             cfg["externalId"] = default_external_id()

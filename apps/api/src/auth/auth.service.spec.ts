@@ -13,6 +13,9 @@ function buildService(overrides: {
       count: vi.fn().mockResolvedValue(overrides.count ?? 0),
       create: vi.fn(overrides.create),
     },
+    refreshToken: {
+      create: vi.fn().mockResolvedValue({ id: 'rt1' }),
+    },
   };
   const jwt = { signAsync: vi.fn().mockResolvedValue('token-123') };
   return new AuthService(
@@ -46,5 +49,7 @@ describe('AuthService.register', () => {
     });
     expect(result.user.role).toBe('admin');
     expect(result.accessToken).toBe('token-123');
+    expect(result.refreshToken).toBeTypeOf('string');
+    expect(result.refreshToken.length).toBeGreaterThan(20);
   });
 });

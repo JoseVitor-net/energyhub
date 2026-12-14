@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { TelemetryGateway } from '../gateway/telemetry.gateway.js';
 import { DeviceSource } from '../generated/prisma/enums.js';
@@ -22,13 +22,17 @@ export class TelemetryService {
    * Idempotent ingest: a repeated (device, timestamp, source) returns the
    * existing row instead of duplicating the measurement.
    */
-  async ingest(dto: IngestTelemetryDto) {
+  async ingest(dto: IngestTelemetryDto, agentDeviceId?: string) {
     const device = dto.deviceId
       ? await this.prisma.device.findUnique({ where: { id: dto.deviceId } })
       : dto.deviceExternalId
         ? await this.prisma.device.findFirst({ where: { externalId: dto.deviceExternalId } })
         : null;
     if (!device) throw new NotFoundException('Equipamento não encontrado para a telemetria.');
+    // Agent tokens are scoped to a single installation/device.
+    if (agentDeviceId && device.id !== agentDeviceId) {
+      throw new ForbiddenException('Este token de agente só pode enviar para o próprio equipamento.');
+    }
 
     const timestamp = new Date(dto.timestamp);
     const source = dto.source ?? DeviceSource.REST;

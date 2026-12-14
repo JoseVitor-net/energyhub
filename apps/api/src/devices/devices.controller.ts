@@ -1,10 +1,12 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { DevicesService } from './devices.service.js';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/roles.guard.js';
 import { Roles } from '../auth/roles.decorator.js';
 import { CreateDeviceDto, UpdateDeviceDto } from './dto/device.dto.js';
+import { CurrentUser } from '../auth/current-user.decorator.js';
+import type { AuthenticatedUser } from '../auth/roles.guard.js';
 
 @Controller('devices')
 @UseGuards(JwtAuthGuard)
@@ -46,7 +48,14 @@ export class DevicesController {
   @Patch(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('admin', 'editor')
-  update(@Param('id') id: string, @Body() dto: UpdateDeviceDto) {
+  update(
+    @Param('id') id: string,
+    @Body() dto: UpdateDeviceDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    if (user.agentDeviceId && user.agentDeviceId !== id) {
+      throw new ForbiddenException('Este token de agente só pode atualizar o próprio equipamento.');
+    }
     return this.devices.update(id, dto);
   }
 

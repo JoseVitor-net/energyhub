@@ -33,16 +33,117 @@ enum UserRole {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  name         String?
-  passwordHash String
-  role         UserRole @default(viewer)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  devices      Device[]
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String?
+  // Nullable: Google-only accounts have no password until they set one.
+  passwordHash  String?
+  googleSub     String?  @unique
+  emailVerified Boolean  @default(false)
+  role          UserRole @default(viewer)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  devices       Device[]
+
+  refreshTokens RefreshToken[]
+  resetTokens   PasswordResetToken[]
+  agentTokens   AgentToken[]
+  credentials   WebAuthnCredential[]
+  notifications Notification[]
+  pushTokens    PushToken[]
 
   @@map("users")
+}
+
+/// Rotating refresh tokens (hashes only). Revocation = set revokedAt.
+model RefreshToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  userAgent String?
+  ip        String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  lastUsedAt DateTime?
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
+/// Per-installation agent credential: scoped to one device + issuing user.
+model AgentToken {
+  id         String   @id @default(cuid())
+  deviceId   String
+  device     Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @unique
+  label      String?
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([deviceId])
+  @@index([userId])
+  @@map("agent_tokens")
+}
+
+model WebAuthnCredential {
+  id           String   @id @default(cuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credentialId String   @unique
+  publicKey    String
+  counter      BigInt   @default(0)
+  transports   String?
+  name         String?
+  createdAt    DateTime @default(now())
+  lastUsedAt   DateTime?
+
+  @@index([userId])
+  @@map("webauthn_credentials")
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String
+  deviceId  String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+model PushToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  platform  String   @default("web")
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("push_tokens")
 }
 
 model Device {
@@ -62,6 +163,7 @@ model Device {
   samples          TelemetrySample[]
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
+  agentTokens      AgentToken[]
 
   @@index([externalId])
   @@index([source])

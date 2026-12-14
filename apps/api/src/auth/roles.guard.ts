@@ -17,6 +17,9 @@ export interface AuthenticatedUser {
   email: string;
   name: string | null;
   role: UserRole;
+  /** Set when authenticated with a per-device agent token. */
+  agentDeviceId?: string;
+  agentTokenId?: string;
 }
 
 /**
@@ -54,6 +57,8 @@ export class RolesGuard implements CanActivate {
       email: user.email,
       name: user.name,
       role: user.role as UserRole,
+      agentDeviceId: payload.agentDeviceId,
+      agentTokenId: payload.agentTokenId,
     };
 
     const required = this.reflector.getAllAndOverride<UserRole[]>(ROLES_KEY, [
