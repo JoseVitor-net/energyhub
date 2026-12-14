@@ -14,11 +14,17 @@ const queryClient = new QueryClient({
   defaultOptions: {queries: {retry: false, refetchOnWindowFocus: false}},
 });
 
-// PWA: installable on Android/desktop; the SW only caches the app shell.
-if ('serviceWorker' in navigator) {
+// PWA: installable on Android/desktop; register only in production so dev
+// sessions never serve a stale shell (pattern from ObraFlow).
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => undefined);
   });
+}
+
+// Ask the browser to keep app data persistent (best-effort).
+if (navigator.storage?.persist) {
+  void navigator.storage.persist().catch(() => undefined);
 }
 
 createRoot(document.getElementById('root')!).render(

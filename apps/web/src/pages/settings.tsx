@@ -1,4 +1,4 @@
-﻿import {useEffect, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {VStack, HStack} from '@astryxdesign/core/Layout';
 import {Heading, Text} from '@astryxdesign/core/Text';
@@ -35,7 +35,6 @@ function b64urlToBuffer(input: string): ArrayBuffer {
   for (let i = 0; i < raw.length; i++) buf[i] = raw.charCodeAt(i);
   return buf.buffer;
 }
-
 import {INTEGRATION_SOURCES} from '../lib/types';
 import {fmtBrl} from '../lib/format';
 import {
@@ -89,7 +88,7 @@ export default function SettingsPage() {
   const registerPasskey = async () => {
     setSecurityNote(undefined);
     if (!window.PublicKeyCredential) {
-      setSecurityNote('Este navegador/dispositivo nÃ£o oferece passkeys (WebAuthn).');
+      setSecurityNote('Este navegador/dispositivo não oferece passkeys (WebAuthn).');
       return;
     }
     setPasskeyBusy(true);
@@ -124,10 +123,10 @@ export default function SettingsPage() {
       })) as PublicKeyCredential | null;
       if (!credential) throw new Error('cancelado');
       await apiPasskeyRegisterVerify(token, credential.toJSON(), 'Minha passkey');
-      setSecurityNote('Passkey registrada. VocÃª jÃ¡ pode entrar com ela na tela de login.');
+      setSecurityNote('Passkey registrada. Você já pode entrar com ela na tela de login.');
       void queryClient.invalidateQueries({queryKey: ['passkeys', token]});
     } catch {
-      setSecurityNote('NÃ£o consegui registrar a passkey neste dispositivo/navegador.');
+      setSecurityNote('Não consegui registrar a passkey neste dispositivo/navegador.');
     } finally {
       setPasskeyBusy(false);
     }
@@ -144,14 +143,14 @@ export default function SettingsPage() {
       if (value) {
         const probe = await probeServerUrl(value);
         if (!probe.ok) {
-          setServerNote('NÃ£o consegui contatar esse servidor (/health nÃ£o respondeu). Nada foi salvo.');
+          setServerNote('Não consegui contatar esse servidor (/health não respondeu). Nada foi salvo.');
           return;
         }
         setStoredServerUrl(value);
-        setServerNote(`Servidor salvo (${probe.kind}). O painel recarrega para usar o novo endereÃ§o.`);
+        setServerNote(`Servidor salvo (${probe.kind}). O painel recarrega para usar o novo endereço.`);
       } else {
         setStoredServerUrl('');
-        setServerNote('EndereÃ§o personalizado removido. O painel volta a usar o endereÃ§o desta pÃ¡gina.');
+        setServerNote('Endereço personalizado removido. O painel volta a usar o endereço desta página.');
       }
       window.setTimeout(() => window.location.reload(), 900);
     } finally {
@@ -166,7 +165,7 @@ export default function SettingsPage() {
   const saveTariff = () => {
     const value = Number(tariffDraft.trim().replace(',', '.'));
     if (!Number.isFinite(value) || value <= 0) {
-      setTariffError('Informe uma tarifa vÃ¡lida maior que zero (ex.: 0,92).');
+      setTariffError('Informe uma tarifa válida maior que zero (ex.: 0,92).');
       return;
     }
     setTariffError(undefined);
@@ -186,12 +185,12 @@ export default function SettingsPage() {
     setPasswordBusy(true);
     try {
       await apiChangePassword(session.token, currentPassword, newPassword);
-      setPasswordNote('Senha atualizada. Use a nova senha no prÃ³ximo acesso.');
+      setPasswordNote('Senha atualizada. Use a nova senha no próximo acesso.');
       setCurrentPassword('');
       setNewPassword('');
     } catch (error) {
       setPasswordError(
-        error instanceof ApiRequestError ? error.message : 'NÃ£o foi possÃ­vel trocar a senha.',
+        error instanceof ApiRequestError ? error.message : 'Não foi possível trocar a senha.',
       );
     } finally {
       setPasswordBusy(false);
@@ -201,8 +200,8 @@ export default function SettingsPage() {
   return (
     <PageFrame>
       <PageHeader
-        title="ConfiguraÃ§Ãµes"
-        description="Tarifa de energia, agente Windows, integraÃ§Ã£o com a API e sua conta."
+        title="Configurações"
+        description="Tarifa de energia, agente Windows, integração com a API e sua conta."
       />
 
       <Card>
@@ -212,7 +211,7 @@ export default function SettingsPage() {
           </Heading>
           <Text type="body" color="secondary">
             Valor em R$/kWh usado para estimar o custo de todo o consumo medido.
-            NÃ£o inclui impostos nem bandeiras tarifÃ¡rias.
+            Não inclui impostos nem bandeiras tarifárias.
           </Text>
           {canManageSettings ? (
             <>
@@ -252,9 +251,9 @@ export default function SettingsPage() {
             </Heading>
             <Text type="body" color="secondary">
               O programa EnergyHubAgent.exe encontra o painel sozinho na rede,
-              pede sÃ³ seu login e jÃ¡ sai enviando a telemetria deste PC (notebook
-              sÃ³ no carregador; desktop sempre). Instale com â€œiniciar com o
-              Windowsâ€ marcado e ele roda em segundo plano, mesmo bloqueado.
+              pede só seu login e já sai enviando a telemetria deste PC (notebook
+              só no carregador; desktop sempre). Instale com “iniciar com o
+              Windows” marcado e ele roda em segundo plano, mesmo bloqueado.
             </Text>
             <HStack gap={2}>
               <Button label="Baixar EnergyHubAgent.exe" variant="primary" href="/agent/EnergyHubAgent.exe" />
@@ -271,16 +270,16 @@ export default function SettingsPage() {
       <Card>
         <VStack gap={4}>
           <Heading level={4} accessibilityLevel={3}>
-            IntegraÃ§Ã£o com a API (NestJS + PostgreSQL)
+            Integração com a API (NestJS + PostgreSQL)
           </Heading>
           <HStack gap={2} vAlign="center">
             <Badge
               label={
                 health.isPending
-                  ? 'Verificando APIâ€¦'
+                  ? 'Verificando API…'
                   : health.data
                     ? 'API conectada'
-                    : 'API indisponÃ­vel â€” sem dados ao vivo'
+                    : 'API indisponível — sem dados ao vivo'
               }
               variant={health.data ? 'success' : 'warning'}
             />
@@ -289,11 +288,11 @@ export default function SettingsPage() {
           <Text type="body" color="secondary">
             A telemetria chega pelo backend (`docker compose up`): agente Windows,
             MQTT/Tasmota/Shelly/ESPHome e Midea. Sem a API, o painel fica sem
-            dados ao vivo â€” nada Ã© simulado.
+            dados ao vivo — nada é simulado.
           </Text>
           <VStack gap={3}>
             <Text type="body" weight="semibold">
-              ConexÃ£o inteligente (este dispositivo)
+              Conexão inteligente (este dispositivo)
             </Text>
             <HStack gap={2} vAlign="center">
               <Badge label={`Conectado: ${connectionKind()}`} variant="info" />
@@ -303,27 +302,27 @@ export default function SettingsPage() {
             </HStack>
             <Text type="supporting" color="secondary">
               Em casa, o painel fala direto com o servidor local; fora, usa o
-              endereÃ§o pÃºblico (nuvem/tÃºnel) â€” a mesma origem do site. Se este
-              dispositivo precisa de outro endereÃ§o (ex.: IP do PC de casa ao
-              abrir a nuvem, ou o inverso), informe abaixo: ele Ã© testado
-              (/health) antes de salvar e vale sÃ³ neste navegador.
+              endereço público (nuvem/túnel) — a mesma origem do site. Se este
+              dispositivo precisa de outro endereço (ex.: IP do PC de casa ao
+              abrir a nuvem, ou o inverso), informe abaixo: ele é testado
+              (/health) antes de salvar e vale só neste navegador.
             </Text>
             <HStack gap={3} vAlign="end" wrap="wrap">
               <TextInput
-                label="EndereÃ§o do servidor (vazio = o da pÃ¡gina)"
+                label="Endereço do servidor (vazio = o da página)"
                 placeholder="http://192.168.0.10:8080 ou https://painel.exemplo.com"
                 value={serverDraft}
                 onChange={setServerDraft}
                 width={420}
               />
               <Button
-                label={serverBusy ? 'Testandoâ€¦' : 'Salvar e testar'}
+                label={serverBusy ? 'Testando…' : 'Salvar e testar'}
                 variant="secondary"
                 isDisabled={serverBusy}
                 onClick={() => void saveServer(false)}
               />
               <Button
-                label="Limpar e usar o da pÃ¡gina"
+                label="Limpar e usar o da página"
                 variant="ghost"
                 isDisabled={serverBusy}
                 onClick={() => void saveServer(true)}
@@ -349,8 +348,8 @@ export default function SettingsPage() {
             <Text type="supporting" color="secondary">
               Broker MQTT no ar (docker compose): dispositivos publicam em
               energyhub/&lt;id&gt;/telemetry, Tasmota em tele/&lt;id&gt;/SENSOR, Shelly e
-              sensores ESPHome tambÃ©m. Cadastre o equipamento com o
-              Identificador = segmento do tÃ³pico. Detalhes em docs/mqtt.md.
+              sensores ESPHome também. Cadastre o equipamento com o
+              Identificador = segmento do tópico. Detalhes em docs/mqtt.md.
             </Text>
             <Text type="body" weight="semibold">
               Em breve (contrato pronto)
@@ -369,23 +368,23 @@ export default function SettingsPage() {
       <Card>
         <VStack gap={4}>
           <Heading level={4} accessibilityLevel={3}>
-            SeguranÃ§a, sessÃµes e notificaÃ§Ãµes
+            Segurança, sessões e notificações
           </Heading>
           <Text type="body" color="secondary">
-            SessÃµes usam tokens de atualizaÃ§Ã£o rotativos (30 dias) â€” revogar encerra
-            o acesso daquele dispositivo na renovaÃ§Ã£o. Passkeys usam o autenticador
+            Sessões usam tokens de atualização rotativos (30 dias) — revogar encerra
+            o acesso daquele dispositivo na renovação. Passkeys usam o autenticador
             do sistema (digital/rosto/chave): a biometria nunca sai do dispositivo.
           </Text>
 
           <VStack gap={2}>
             <Text type="body" weight="semibold">
-              SessÃµes ativas
+              Sessões ativas
             </Text>
             {(sessionsQuery.data ?? []).map(s => (
               <HStack key={s.id} hAlign="between" vAlign="center" gap={3} wrap="wrap">
                 <Text type="supporting" color="secondary">
-                  {s.userAgent ?? 'Dispositivo'} Â· desde {new Date(s.createdAt).toLocaleString('pt-BR')}
-                  {s.ip ? ` Â· ${s.ip}` : ''}
+                  {s.userAgent ?? 'Dispositivo'} · desde {new Date(s.createdAt).toLocaleString('pt-BR')}
+                  {s.ip ? ` · ${s.ip}` : ''}
                 </Text>
                 <Button
                   label="Revogar"
@@ -400,7 +399,7 @@ export default function SettingsPage() {
             ))}
             {sessionsQuery.data?.length === 0 ? (
               <Text type="supporting" color="secondary">
-                Nenhuma sessÃ£o com refresh ativo.
+                Nenhuma sessão com refresh ativo.
               </Text>
             ) : null}
           </VStack>
@@ -412,7 +411,7 @@ export default function SettingsPage() {
             {(passkeysQuery.data ?? []).map(p => (
               <HStack key={p.id} hAlign="between" vAlign="center" gap={3} wrap="wrap">
                 <Text type="supporting" color="secondary">
-                  {p.name ?? 'Passkey'} Â· criada em {new Date(p.createdAt).toLocaleDateString('pt-BR')}
+                  {p.name ?? 'Passkey'} · criada em {new Date(p.createdAt).toLocaleDateString('pt-BR')}
                 </Text>
                 <Button
                   label="Remover"
@@ -427,7 +426,7 @@ export default function SettingsPage() {
             ))}
             <HStack>
               <Button
-                label={passkeyBusy ? 'Aguardando autenticadorâ€¦' : 'Registrar passkey (biometria)'}
+                label={passkeyBusy ? 'Aguardando autenticador…' : 'Registrar passkey (biometria)'}
                 variant="secondary"
                 isDisabled={passkeyBusy}
                 onClick={() => void registerPasskey()}
@@ -442,7 +441,7 @@ export default function SettingsPage() {
 
           <VStack gap={2}>
             <Text type="body" weight="semibold">
-              NotificaÃ§Ãµes recentes
+              Notificações recentes
             </Text>
             {(notificationsQuery.data ?? []).slice(0, 10).map(n => (
               <HStack key={n.id} hAlign="between" vAlign="center" gap={3} wrap="wrap">
@@ -451,7 +450,7 @@ export default function SettingsPage() {
                     {n.title}
                   </Text>
                   <Text type="supporting" color="secondary">
-                    {n.body} Â· {new Date(n.createdAt).toLocaleString('pt-BR')}
+                    {n.body} · {new Date(n.createdAt).toLocaleString('pt-BR')}
                   </Text>
                 </VStack>
                 {!n.readAt ? (
@@ -469,7 +468,7 @@ export default function SettingsPage() {
             ))}
             {notificationsQuery.data?.length === 0 ? (
               <Text type="supporting" color="secondary">
-                Nenhuma notificaÃ§Ã£o ainda (equipamento offline, consumo alto etc. aparecem aqui).
+                Nenhuma notificação ainda (equipamento offline, consumo alto etc. aparecem aqui).
               </Text>
             ) : null}
           </VStack>
@@ -483,16 +482,16 @@ export default function SettingsPage() {
           </Heading>
           <HStack gap={2} vAlign="center">
             <Text type="body" weight="semibold">
-              {session?.name ?? 'â€”'}
+              {session?.name ?? '—'}
             </Text>
             <Badge
-              label={session ? ROLE_LABEL[session.role] : 'Sem sessÃ£o'}
+              label={session ? ROLE_LABEL[session.role] : 'Sem sessão'}
               variant={session?.role === 'admin' ? 'success' : 'neutral'}
             />
           </HStack>
           <Text type="body" color="secondary">
-            {session?.email ?? 'Nenhuma sessÃ£o ativa.'}
-            {session ? ` Â· ${ROLE_DESCRIPTION[session.role]}` : ''}
+            {session?.email ?? 'Nenhuma sessão ativa.'}
+            {session ? ` · ${ROLE_DESCRIPTION[session.role]}` : ''}
           </Text>
 
           <form onSubmit={changePassword}>
@@ -515,7 +514,7 @@ export default function SettingsPage() {
                 <TextInput
                   label="Nova senha"
                   type="password"
-                  placeholder="MÃ­nimo de 8 caracteres"
+                  placeholder="Mínimo de 8 caracteres"
                   value={newPassword}
                   onChange={value => {
                     setNewPassword(value);
@@ -535,7 +534,7 @@ export default function SettingsPage() {
 
           <HStack gap={2}>
             {canManageUsers ? (
-              <Button label="Gerenciar usuÃ¡rios" variant="secondary" onClick={() => navigate('/usuarios')} />
+              <Button label="Gerenciar usuários" variant="secondary" onClick={() => navigate('/usuarios')} />
             ) : null}
             <Button
               label="Sair da conta"

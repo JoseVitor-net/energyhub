@@ -81,6 +81,15 @@ dados reais. Biometria de desbloqueio no app = passkey (WebAuthn) — caminho
 suportado pelo Android/Chrome. App nativo (Expo) é evolução futura sobre as
 mesmas APIs; não foi gerado código não validado nesta rodada.
 
+Padrões reaproveitados do projeto irmão **ObraFlow** (mesma autoria):
+service worker com caches separados (estático cache-first com revalidação,
+navegação network-first com shell utilizável e precache), manifest completo
+(ícones maskable + shortcuts), code-splitting de vendors no Vite (cache do
+PWA reutiliza chunks entre deploys), SW só em produção, pedido de
+armazenamento persistente e revalidação ao voltar online/à aba. A fila
+offline em si continua no agente (SQLite) — no PWA web não há mutações
+pendentes para sincronizar.
+
 ## Fase 6 — Smart Connection
 
 No painel: selo **Local/Nuvem** derivado da URL efetiva + endereço de

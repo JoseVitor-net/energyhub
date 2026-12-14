@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {useQueryClient} from '@tanstack/react-query';
 import {Navigate, Route, Routes, useLocation, useNavigate} from 'react-router-dom';
 import {AppShell} from '@astryxdesign/core/AppShell';
 import {SideNav, SideNavHeading, SideNavItem, SideNavSection} from '@astryxdesign/core/SideNav';
@@ -89,6 +90,27 @@ export default function App() {
     const to = window.setTimeout(() => setIntro(false), 1350);
     return () => window.clearTimeout(to);
   }, [intro]);
+
+  // Reconnect UX (pattern from ObraFlow): when the network returns or the
+  // tab comes back to front, revalidate health and refresh query data.
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const revalidate = () => {
+      if (!navigator.onLine) return;
+      void apiHealth().then(ok => {
+        if (ok) void queryClient.invalidateQueries();
+      });
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') revalidate();
+    };
+    window.addEventListener('online', revalidate);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('online', revalidate);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [queryClient]);
 
   // Keep the session honest: an expired/revoked token sends the user back to
   // the login panel, and a role changed by the admin is picked up right away.
