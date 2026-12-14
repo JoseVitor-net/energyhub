@@ -1,0 +1,8 @@
+{
+  "appId": "br.com.energyhub.app",
+  "appName": "EnergyHub",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

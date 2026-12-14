@@ -134,6 +134,8 @@ export default function SettingsPage() {
   const [serverDraft, setServerDraft] = useState(getStoredServerUrl());
   const [serverNote, setServerNote] = useState<string | undefined>(undefined);
   const [serverBusy, setServerBusy] = useState(false);
+  const [configCode, setConfigCode] = useState('');
+  const [importDraft, setImportDraft] = useState('');
 
   const saveServer = async (clear: boolean) => {
     setServerBusy(true);
@@ -333,6 +335,60 @@ export default function SettingsPage() {
                 {serverNote}
               </Text>
             ) : null}
+            <VStack gap={2}>
+              <Text type="body" weight="semibold">
+                Código desta casa (para o app)
+              </Text>
+              <Text type="supporting" color="secondary">
+                Gere o código da sua instalação e cole em
+                Configurações → Conexão, dentro do app Android. O app passa a
+                falar com o servidor desta casa, sem digitar endereço nenhum.
+                Cada casa tem o seu código.
+              </Text>
+              <HStack gap={3} vAlign="end" wrap="wrap">
+                <Button
+                  label="Gerar código desta casa"
+                  variant="secondary"
+                  onClick={() =>
+                    setConfigCode(
+                      btoa(JSON.stringify({v: 1, apiUrl: API_URL}))
+                        .replace(/\+/g, '-')
+                        .replace(/\//g, '_')
+                        .replace(/=+$/, ''),
+                    )
+                  }
+                />
+                <TextInput
+                  label=""
+                  isLabelHidden
+                  placeholder="Cole aqui o código recebido (para importar)"
+                  value={importDraft}
+                  onChange={setImportDraft}
+                  width={340}
+                />
+                <Button
+                  label="Aplicar código"
+                  variant="ghost"
+                  onClick={() => {
+                    try {
+                      const json = atob(importDraft.trim().replace(/-/g, '+').replace(/_/g, '/'));
+                      const parsed = JSON.parse(json) as {apiUrl?: string};
+                      if (!parsed.apiUrl || !/^https?:\/\//.test(parsed.apiUrl)) throw new Error('bad');
+                      setStoredServerUrl(parsed.apiUrl.replace(/\/$/, ''));
+                      setServerNote('Código aplicado. O app recarrega falando com o servidor desta casa.');
+                      window.setTimeout(() => window.location.reload(), 700);
+                    } catch {
+                      setServerNote('Esse código não parece válido. Gere um novo no painel desta casa.');
+                    }
+                  }}
+                />
+              </HStack>
+              {configCode ? (
+                <Text type="supporting" style={{wordBreak: 'break-all'}}>
+                  {configCode}
+                </Text>
+              ) : null}
+            </VStack>
           </VStack>
           <VStack gap={2}>
             <Text type="body" weight="semibold">

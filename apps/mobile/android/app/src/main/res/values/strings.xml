@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">EnergyHub</string>
+    <string name="title_activity_main">EnergyHub</string>
+    <string name="package_name">br.com.energyhub.app</string>
+    <string name="custom_url_scheme">br.com.energyhub.app</string>
+</resources>

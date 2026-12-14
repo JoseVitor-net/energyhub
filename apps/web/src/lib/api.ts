@@ -35,7 +35,9 @@ function normalizeServerUrl(raw: string): string | null {
   try {
     const url = new URL(raw.trim());
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-    return url.origin;
+    // Keep any path prefix (e.g. the Cloudflare Worker’s /api/v1 mount).
+    const prefix = url.pathname.replace(/\/$/, '');
+    return `${url.origin}${prefix}`;
   } catch {
     return null;
   }

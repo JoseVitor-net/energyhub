@@ -414,6 +414,17 @@ export default function LoginPage() {
                   A passkey usa o autenticador do sistema (impressão digital, rosto
                   ou chave de segurança) — a biometria nunca sai do dispositivo.
                 </Text>
+                <Button
+                  label="Baixar app Android (.apk)"
+                  variant="ghost"
+                  width="100%"
+                  href="/agent/EnergyHubApp.apk"
+                />
+                <Text type="supporting" color="secondary">
+                  O app já vem configurado para a nuvem EnergyHub — é só instalar,
+                  abrir e entrar com sua conta. Sem app, o PWA instala pelo menu
+                  do navegador (⋮ → Instalar app) na versão HTTPS.
+                </Text>
               </VStack>
             ) : null}
 

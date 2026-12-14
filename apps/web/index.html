@@ -19,6 +19,23 @@
     <title>EnergyHub — Monitoramento Energético</title>
   </head>
   <body>
+    <script>
+      // Native app (Capacitor): preconfigure the Cloudflare Worker API base
+      // so the installed app talks to the cloud without manual setup.
+      try {
+        if (
+          (window.Capacitor || window.location.protocol.startsWith('capacitor')) &&
+          !window.localStorage.getItem('energyhub.serverUrl')
+        ) {
+          window.localStorage.setItem(
+            'energyhub.serverUrl',
+            'https://energyhub-cloud.josevitor90p.workers.dev/api/v1',
+          );
+        }
+      } catch (e) {
+        /* storage unavailable — user can set the server in Settings */
+      }
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
